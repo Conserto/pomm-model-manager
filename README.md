@@ -37,8 +37,8 @@ It is better to provide dedicated session builders with your project.
 
 ## Documentation
 
-The model manager’s documentation is available [either online](https://github.com/conserto/pomm-model-manager/blob/master/documentation/model_manager.rst) or directly in the `documentation` folder.
+The model manager’s documentation is available [either online](https://github.com/conserto/pomm-model-manager/blob/main/documentation/model_manager.rst) or directly in the `documentation` folder.
 
 ## Tests
 
-This package uses Atoum as unit test framework. The tests are located in `sources/tests`. This package also provides a `ModelSessionAtoum` class so the test classes can directly get sessions with the `model` and `model layer` poolers loaded.
+This package uses PHPUnit as unit test framework. The tests are located in `sources/tests` and need a PostgreSQL database (see `sources/tests/config.php.dist`); run them with `composer test`. This package also provides a `ModelSessionTestCase` class so the test classes can directly get sessions with the `model` and `model layer` poolers loaded.

@@ -1,3 +1,22 @@
+== VERSION 5.0.0
+
+ * BC BREAK - Requires conserto/pomm-foundation 5.0, now declared in require: its converter changes apply to models. See UPGRADE-5.0.md
+ * BC BREAK - PHPUnit 11.5 replaces atoum: Tester\ModelSessionAtoum / VanillaSessionAtoum become ModelSessionTestCase / VanillaSessionTestCase. See UPGRADE-5.0.md
+ * BC BREAK - PgEntity reads composite literals as PostgreSQL writes them: backslashes are kept, an empty field is NULL. See UPGRADE-5.0.md
+ * BC BREAK - PgEntity raises a ConverterException on a wrong field count, or on a text that is neither a composite literal nor a JSON object. See UPGRADE-5.0.md
+ * BC BREAK - PgEntity writes the structure's fields in the structure's order: a missing field is NULL, a field outside the structure is left out. See UPGRADE-5.0.md
+ * BC BREAK - PgEntity quotes mixed case type names in the SQL it writes (row(...)::"MyType", NULL::"MyType"). See UPGRADE-5.0.md
+ * BC BREAK - FlexibleEntity::$hasMethods is private and kept per class; fillHasMethods() is replaced with getHasMethods(). See UPGRADE-5.0.md
+ * PgEntity implements Foundation's ArrayValueConverterInterface: in an array of entities, a PHP array is one entity's fields, not a sub-array
+ * Fix FlexibleEntity sharing its custom fields (hasXxx() methods) between entity classes: extract() and getIterator() could drop computed fields
+ * Fix PgEntity losing backslashes and failing on parentheses or quotes when writing a composite parameter ($*::type)
+ * Fix PgEntity doubling backslashes and reading a NULL text field as '' when reading a composite
+ * Fix PgEntity reading a composite with one numeric field, such as (1), as JSON
+ * Fix PgEntity writing the values of an entity whose fields are not in the structure's order in the wrong columns
+ * CI runs on main, 4.0 and 5.0 with PHP 8.4, 8.5 and 8.6 (it ran on a master branch that does not exist)
+ * Rector configuration fixed for Rector 2.9 (removed Symfony sets and rules)
+ * composer.json no longer sets a version: it comes from the git tag
+
 == VERSION 4.0.8
 
  * Add CI tests for PHP version : 8.5

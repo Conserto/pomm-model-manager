@@ -1,0 +1,375 @@
+<?php
+/*
+ * This file is part of the PommProject/ModelManager package.
+ *
+ * (c) 2014 - 2015 Grégoire HUBERT <hubert.greg@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+namespace PommProject\ModelManager\Tests\Unit\Converter;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PommProject\Foundation\Converter\PgHstore;
+use PommProject\Foundation\Exception\ConverterException;
+use PommProject\Foundation\Session\Session;
+use PommProject\ModelManager\Converter\PgEntity;
+use PommProject\ModelManager\Model\RowStructure;
+use PommProject\ModelManager\Tests\Fixture\ComplexFixture;
+use PommProject\ModelManager\Tests\Fixture\ComplexFixtureModel;
+use PommProject\ModelManager\Tests\Fixture\ComplexFixtureStructure;
+use PommProject\ModelManager\Tests\Fixture\ComplexNumber;
+use PommProject\ModelManager\Tests\Fixture\ComplexNumberStructure;
+use PommProject\ModelManager\Tests\Unit\BaseTestCase;
+
+#[CoversClass(PgEntity::class)]
+final class PgEntityTest extends BaseTestCase
+{
+    protected function initializeSession(Session $session): void
+    {
+        parent::initializeSession($session);
+        $session
+            ->getPoolerForType('converter')
+            ->getConverterHolder()
+            ->registerConverter('HStore', new PgHstore(), ['hstore'])
+            ;
+    }
+
+    private function getComplexNumberConverter(): PgEntity
+    {
+        return new PgEntity(ComplexNumber::class, new ComplexNumberStructure());
+    }
+
+    private function getComplexFixtureConverter(): PgEntity
+    {
+        return new PgEntity(ComplexFixture::class, new ComplexFixtureStructure());
+    }
+
+    public function testFromPg(): void
+    {
+        // Row types are converted into entities.
+        $entity = $this->getComplexNumberConverter()->fromPg(
+            '(1.233,2.344)',
+            'complex_number',
+            $this->setUpSession($this->buildSession())
+        );
+        self::assertInstanceOf(ComplexNumber::class, $entity);
+        self::assertSame(1.233, $entity['real']);
+        self::assertSame(2.344, $entity['imaginary']);
+
+        // Null values return null.
+        self::assertNull(
+            $this->getComplexNumberConverter()->fromPg(null, 'complex_number', $this->setUpSession($this->buildSession()))
+        );
+    }
+
+    public function testComplexFromPg(): void
+    {
+        $converter = $this->getComplexFixtureConverter();
+        $session = $this->setUpSession($this->buildSession());
+        $entity = $converter->fromPg(
+                '(1,,"(1.233,2.344)","{""(3.455,4.566)"",""(5.677,6.788)"",NULL}","2014-10-24 12:44:40.021324+00","{""1982-04-21 23:12:43+00""}")',
+                'complex_fixture',
+                $session
+            );
+
+        self::assertInstanceOf(ComplexFixture::class, $entity);
+        self::assertSame(1, $entity['id']);
+        self::assertInstanceOf(ComplexNumber::class, $entity['complex_number']);
+        self::assertCount(3, $entity['complex_numbers']);
+        self::assertNull($entity['version_id']);
+        self::assertNull($converter->fromPg('', 'complex_fixture', $session));
+
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())
+            ->setRelation('some_type')
+            ->addField('a_field', 'int4')
+            ->addField('a_null_field', 'bool')
+            ->addField('some_fields', 'int4[]')
+            ->addField('a_hstore', 'hstore')
+        );
+        // As PostgreSQL writes row(34, null::bool, '{4,3}'::int4[], hstore('pika', '\"chu, rechu')).
+        $line = <<<'ROW'
+(34,,"{4,3}","""pika""=>""\\\\\\""chu, rechu""")
+ROW;
+        $entity = $converter->fromPg($line, 'some_type', $session);
+        self::assertInstanceOf(ComplexFixture::class, $entity);
+        self::assertSame(34, $entity['a_field']);
+        self::assertNull($entity['a_null_field']);
+        self::assertSame([4, 3], $entity['some_fields']);
+        self::assertSame(['pika' => '\\"chu, rechu'], $entity['a_hstore']);
+    }
+
+    public function testFromPgWithJson(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())
+            ->setRelation('some_type')
+            ->addField('a_field', 'int4')
+            ->addField('a_null_field', 'bool')
+            ->addField('a_json', 'jsonb')
+        );
+        $line = <<<"ROW"
+(34,,"{""a"": {""b"": ""c\\\\""pika\\\\""""}}")
+ROW;
+        $entity = $converter->fromPg($line, 'some_type', $session);
+        self::assertSame(['a' => ['b' => 'c"pika"']], $entity['a_json']);
+    }
+
+    /** @return array<string, array{ComplexFixture}> */
+    public static function complexFixtureProvider(): array
+    {
+        return [
+            'complex fixture' => [
+                new ComplexFixture([
+                    'id' => 1,
+                    'version_id' => null,
+                    'complex_number' => new ComplexNumber(['real' => 1.233, 'imaginary' => 2.344]),
+                    'complex_numbers' =>
+                        [
+                            new ComplexNumber(['real' => 3.455, 'imaginary' => 4.566]),
+                            new ComplexNumber(['real' => 5.677, 'imaginary' => 6.788]),
+                            null,
+                        ],
+                    'created_at' => new \DateTime('2014-10-24 12:44:40.021324+00'),
+                    'updated_at' => [new \DateTime('1982-04-21 23:12:43+00')]
+                ]),
+            ],
+        ];
+    }
+
+    #[DataProvider('complexFixtureProvider')]
+    public function testToPg(ComplexFixture $complexFixture): void
+    {
+        $converter = $this->getComplexFixtureConverter();
+        $session = $this->setUpSession($this->buildSession());
+
+        self::assertSame(
+            "row(int4 '1',NULL::int4,row(float8 '1.233',float8 '2.344')::pomm_test.complex_number,ARRAY[row(float8 '3.455',float8 '4.566')::pomm_test.complex_number,row(float8 '5.677',float8 '6.788')::pomm_test.complex_number,NULL::pomm_test.complex_number]::pomm_test.complex_number[],timestamptz '2014-10-24 12:44:40.021324+00:00',ARRAY[timestamptz '1982-04-21 23:12:43.000000+00:00']::timestamptz[])::complex_fixture",
+            $converter->toPg($complexFixture, 'complex_fixture', $session)
+        );
+        self::assertSame('NULL::complex_fixture', $converter->toPg(null, 'complex_fixture', $session));
+    }
+
+    public function testInvalidDataToPg(): void
+    {
+        $converter = $this->getComplexFixtureConverter();
+        $session = $this->setUpSession($this->buildSession());
+
+        $this->expectException(\TypeError::class);
+        $converter->toPg(new \stdClass(), 'complex_fixture', $session);
+    }
+
+    #[DataProvider('complexFixtureProvider')]
+    public function testToPgStandardFormat(ComplexFixture $complexFixture): void
+    {
+        $converter          = $this->getComplexFixtureConverter();
+        $session            = $this->setUpSession($this->buildSession());
+        $row                = '(1,,"(1.233,2.344)","{\\"(3.455,4.566)\\",\\"(5.677,6.788)\\",NULL}","2014-10-24 12:44:40.021324+00:00","{\\"1982-04-21 23:12:43.000000+00:00\\"}")';
+        $session->getModel(ComplexFixtureModel::class);
+
+        self::assertNull($converter->toPgStandardFormat(null, 'complex_fixture', $session));
+        self::assertSame($row, $converter->toPgStandardFormat($complexFixture, 'complex_fixture', $session));
+        self::assertInstanceOf(
+            ComplexFixture::class,
+            $this->sendAsPostgresParameter($complexFixture, 'complex_fixture', $session)
+        );
+    }
+
+    private function sendAsPostgresParameter(mixed $value, string $type, Session $session): mixed
+    {
+        $result = $session
+            ->getQueryManager()
+            ->query(
+                sprintf("select $*::%s as my_test", $type),
+                [$value]
+            )
+            ->current()
+            ;
+
+        return $result['my_test'];
+    }
+    private function getTextEntityConverter(): PgEntity
+    {
+        return new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())
+                ->setRelation('pomm_test.text_entity')
+                ->addField('a', 'text')
+                ->addField('b', 'text')
+                ->addField('n', 'int4')
+        );
+    }
+
+    /** A session knowing pomm_test.text_entity (a text, b text, n int4). */
+    private function buildTextEntitySession(): Session
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $session
+            ->getConnection()
+            ->executeAnonymousQuery('create type pomm_test.text_entity as (a text, b text, n int4)');
+        $session
+            ->getPoolerForType('converter')
+            ->getConverterHolder()
+            ->registerConverter('TextEntity', $this->getTextEntityConverter(), ['pomm_test.text_entity', 'text_entity']);
+
+        return $session;
+    }
+
+    /** @return array<string, array{?string, ?string}> */
+    public static function textValueProvider(): array
+    {
+        return [
+            'plain' => ['plain', 'x'],
+            'quote and space' => ['with "quote', 'x'],
+            'lone quote' => ['a"b', 'x'],
+            'quote at start' => ['"ab', 'x'],
+            'comma' => ['with,comma', 'x'],
+            'backslash' => ['back\\slash', 'x'],
+            'trailing backslash' => ['end\\', 'x'],
+            'parentheses' => ['(paren)', 'x'],
+            'unbalanced parenthesis' => ['a)b', 'x'],
+            'empty string and null' => ['', null],
+            'null and empty string' => [null, ''],
+            'braces' => ['{brace}', 'x'],
+            'NULL as text' => ['NULL', 'x'],
+            'tab, backslash and quote' => ["tab\t\\n\"", 'x'],
+            'newline' => ["line\nbreak", 'x'],
+            'unicode' => ['été ✓', 'x'],
+        ];
+    }
+
+    /** Written as a $*::type parameter (toPgStandardFormat()), then read back from PostgreSQL (fromPg()). */
+    #[DataProvider('textValueProvider')]
+    public function testParameterRoundTrip(?string $a, ?string $b): void
+    {
+        $session = $this->buildTextEntitySession();
+        $entity = $this->sendAsPostgresParameter(
+            new ComplexFixture(['a' => $a, 'b' => $b, 'n' => 3]),
+            'pomm_test.text_entity',
+            $session
+        );
+
+        self::assertInstanceOf(ComplexFixture::class, $entity);
+        self::assertSame($a, $entity['a']);
+        self::assertSame($b, $entity['b']);
+        self::assertSame(3, $entity['n']);
+    }
+
+    /** Written as SQL (toPg()), then read back from PostgreSQL (fromPg()). */
+    #[DataProvider('textValueProvider')]
+    public function testSqlRoundTrip(?string $a, ?string $b): void
+    {
+        $session = $this->buildTextEntitySession();
+        $sql = $this->getTextEntityConverter()->toPg(
+            new ComplexFixture(['a' => $a, 'b' => $b, 'n' => 3]),
+            'pomm_test.text_entity',
+            $session
+        );
+        $entity = $session->getQueryManager()->query(sprintf('select %s as v', $sql))->current()['v'];
+
+        self::assertInstanceOf(ComplexFixture::class, $entity);
+        self::assertSame($a, $entity['a']);
+        self::assertSame($b, $entity['b']);
+        self::assertSame(3, $entity['n']);
+    }
+
+    public function testFieldsAreWrittenInStructureOrder(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $converter = $this->getTextEntityConverter();
+        $data = ['n' => 3, 'extra' => 'left out', 'a' => 'x'];
+
+        self::assertSame('(x,,3)', $converter->toPgStandardFormat($data, 'pomm_test.text_entity', $session));
+        self::assertSame(
+            "row(text 'x',NULL::text,int4 '3')::pomm_test.text_entity",
+            $converter->toPg($data, 'pomm_test.text_entity', $session)
+        );
+
+        $entity = $this->sendAsPostgresParameter($data, 'pomm_test.text_entity', $session);
+        self::assertSame(['a' => 'x', 'b' => null, 'n' => 3], $entity->fields());
+    }
+
+    /**
+     * In an array of entities, a PHP array is an entity's fields, not a sub-array: PgEntity is an
+     * ArrayValueConverterInterface.
+     */
+    public function testArrayOfEntitiesGivenAsPhpArrays(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $values = [['a' => 'x', 'n' => 1], ['a' => 'y', 'b' => 'z', 'n' => 2]];
+
+        $entities = $this->sendAsPostgresParameter($values, 'pomm_test.text_entity[]', $session);
+
+        self::assertIsArray($entities);
+        self::assertCount(2, $entities);
+        self::assertInstanceOf(ComplexFixture::class, $entities[0]);
+        self::assertSame(['a' => 'x', 'b' => null, 'n' => 1], $entities[0]->fields());
+        self::assertSame(['a' => 'y', 'b' => 'z', 'n' => 2], $entities[1]->fields());
+    }
+
+    public function testMixedCaseTypeNameIsQuoted(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $session
+            ->getConnection()
+            ->executeAnonymousQuery('create type pomm_test."TextEntity" as (a text, b text, n int4)');
+        $converter = $this->getTextEntityConverter();
+
+        self::assertSame('NULL::pomm_test."TextEntity"', $converter->toPg(null, 'pomm_test.TextEntity', $session));
+
+        $sql = $converter->toPg(['a' => 'x', 'n' => 3], 'pomm_test.TextEntity', $session);
+        self::assertStringEndsWith('::pomm_test."TextEntity"', $sql);
+
+        $text = $session->getQueryManager()->query(sprintf('select (%s)::text as v', $sql))->current()['v'];
+        $entity = $converter->fromPg($text, 'pomm_test.TextEntity', $session);
+        self::assertSame(['a' => 'x', 'b' => null, 'n' => 3], $entity->fields());
+    }
+
+    public function testSingleFieldComposite(): void
+    {
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())->setRelation('some_type')->addField('a_field', 'int4')
+        );
+        $entity = $converter->fromPg('(1)', 'some_type', $this->setUpSession($this->buildSession()));
+
+        self::assertSame(['a_field' => 1], $entity->fields());
+    }
+
+    public function testFromPgWithJsonObject(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $text = $session
+            ->getQueryManager()
+            ->query("select json_build_object('a', 'x\"y', 'b', null, 'n', 3)::text as v")
+            ->current()['v'];
+        $entity = $this->getTextEntityConverter()->fromPg($text, 'pomm_test.text_entity', $session);
+
+        self::assertSame(['a' => 'x"y', 'b' => null, 'n' => 3], $entity->fields());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function invalidDataProvider(): array
+    {
+        return [
+            'too few fields' => ['(x,3)'],
+            'too many fields' => ['(x,y,3,4)'],
+            'unterminated quote' => ['("x,y,3)'],
+            'not a composite nor JSON' => ['nope'],
+            'JSON list' => ['[1,2,3]'],
+            'JSON scalar' => ['3'],
+        ];
+    }
+
+    #[DataProvider('invalidDataProvider')]
+    public function testFromPgInvalidData(string $text): void
+    {
+        $this->expectException(ConverterException::class);
+        $this->getTextEntityConverter()->fromPg($text, 'pomm_test.text_entity', $this->buildTextEntitySession());
+    }
+}

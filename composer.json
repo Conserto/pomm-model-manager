@@ -1,5 +1,4 @@
 {
-    "version": "4.0.8",
     "name": "conserto/pomm-model-manager",
     "type": "library",
     "description":  "PHP Object Model Manager for Postgresql",
@@ -10,12 +9,12 @@
     "require": {
         "php": ">=8.4",
         "ext-pgsql": "*",
-        "psr/log": "^2.0 || ^3.0"
+        "psr/log": "^2.0 || ^3.0",
+        "conserto/pomm-foundation": "^5.0"
     },
     "require-dev": {
-        "atoum/atoum": "^4.0",
-        "conserto/pomm-foundation": "^4.0",
         "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.5",
         "rector/rector": "^2.0"
     },
     "suggest": {
@@ -28,8 +27,20 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "PommProject\\ModelManager\\Test\\": "sources/tests"
+            "PommProject\\ModelManager\\Tests\\": "sources/tests/"
         }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "stan": "phpstan analyse -c phpstan.neon",
+        "rector": "rector process --dry-run",
+        "rector:fix": "rector process"
+    },
+    "scripts-descriptions": {
+        "test": "Run the PHPUnit test suite (requires a live PostgreSQL DSN in sources/tests/config.php).",
+        "stan": "Run PHPStan static analysis against sources/lib.",
+        "rector": "Run Rector in dry-run mode to preview suggested changes.",
+        "rector:fix": "Apply Rector's suggested changes to sources/."
     },
     "minimum-stability": "stable"
 }

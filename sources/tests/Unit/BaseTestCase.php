@@ -7,43 +7,39 @@
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
-namespace PommProject\ModelManager\Test\Unit;
+namespace PommProject\ModelManager\Tests\Unit;
 
 use PommProject\Foundation\Exception\SqlException;
 use PommProject\Foundation\Session\Session;
-use PommProject\ModelManager\Test\Fixture\ComplexFixtureStructure;
-use PommProject\ModelManager\Test\Fixture\ComplexNumberStructure;
-use PommProject\ModelManager\Tester\ModelSessionAtoum;
+use PommProject\ModelManager\Converter\PgEntity;
+use PommProject\ModelManager\Tests\Fixture\ComplexFixture;
+use PommProject\ModelManager\Tests\Fixture\ComplexFixtureStructure;
+use PommProject\ModelManager\Tests\Fixture\ComplexNumber;
+use PommProject\ModelManager\Tests\Fixture\ComplexNumberStructure;
+use PommProject\ModelManager\Tester\ModelSessionTestCase;
 
-abstract class BaseTest extends ModelSessionAtoum
+abstract class BaseTestCase extends ModelSessionTestCase
 {
     protected function initializeSession(Session $session): void
     {
     }
 
     /**
-     * Because newTestedInstance cannot be called in setUp or tearDown methods,
-     * we must set up session manually in test methods.
+     * Register the converters of the composite fixture types. Tests needing them call it on the session they build.
      */
-    protected function setUpSession(Session $session)
+    protected function setUpSession(Session $session): Session
     {
         $session
             ->getPoolerForType('converter')
             ->getConverterHolder()
             ->registerConverter(
                 'ComplexNumber',
-                $this->newTestedInstance(
-                    \PommProject\ModelManager\Test\Fixture\ComplexNumber::class,
-                    new ComplexNumberStructure()
-                ),
+                new PgEntity(ComplexNumber::class, new ComplexNumberStructure()),
                 ['pomm_test.complex_number']
             )
             ->registerConverter(
                 'ComplexFixture',
-                $this->newTestedInstance(
-                    \PommProject\ModelManager\Test\Fixture\ComplexFixture::class,
-                    new ComplexFixtureStructure()
-                ),
+                new PgEntity(ComplexFixture::class, new ComplexFixtureStructure()),
                 ['complex_fixture']
             )
             ;
@@ -51,7 +47,7 @@ abstract class BaseTest extends ModelSessionAtoum
         return $session;
     }
 
-    public function setUp(): void
+    protected function setUp(): void
     {
         $session = $this->buildSession();
         $sql =
@@ -71,7 +67,7 @@ abstract class BaseTest extends ModelSessionAtoum
         }
     }
 
-    public function tearDown(): void
+    protected function tearDown(): void
     {
         $this
             ->buildSession()
