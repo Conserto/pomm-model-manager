@@ -7,6 +7,11 @@
  * BC BREAK - PgEntity writes the structure's fields in the structure's order: an entity's missing field is NULL and its fields outside the structure are left out; an array must hold every field and no other key, a list one value per field. See UPGRADE-5.0.md
  * BC BREAK - PgEntity quotes mixed case type names in the SQL it writes (row(...)::"MyType", NULL::"MyType"). See UPGRADE-5.0.md
  * BC BREAK - FlexibleEntity::$hasMethods is private and kept per class; fillHasMethods() is replaced with getHasMethods(). See UPGRADE-5.0.md
+ * BC BREAK - Fluent methods (hydrate(), status(), setField(), addField(), insertOne()...) return static: overrides must follow. See UPGRADE-5.0.md
+ * BC BREAK - Model::$structure and Model::$flexibleEntityClass are not nullable; Projection, HydrationPlan and CollectionIterator have readonly properties. See UPGRADE-5.0.md
+ * BC BREAK - FlexibleEntity and RowStructure array access takes string keys only; FlexibleContainer::setXxx() without a value raises a ModelException. See UPGRADE-5.0.md
+ * BC BREAK - HydrationPlan::getFieldType() returns ?string. See UPGRADE-5.0.md
+ * PHPStan at max level, with generics on Model, CollectionIterator, HydrationPlan, Projection and PgEntity
  * PgEntity implements Foundation's ArrayValueConverterInterface: in an array of entities, a PHP array is one entity's fields, not a sub-array
  * Fix FlexibleEntity sharing its custom fields (hasXxx() methods) between entity classes: extract() and getIterator() could drop computed fields
  * Fix PgEntity losing backslashes and failing on parentheses or quotes when writing a composite parameter ($*::type)

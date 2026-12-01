@@ -451,6 +451,7 @@ ROW;
             'not a composite nor JSON' => ['nope'],
             'JSON list' => ['[1,2,3]'],
             'JSON scalar' => ['3'],
+            'JSON numeric key' => ['{"1": "x"}'],
         ];
     }
 
