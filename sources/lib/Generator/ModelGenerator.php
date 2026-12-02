@@ -10,7 +10,6 @@
 namespace PommProject\ModelManager\Generator;
 
 use PommProject\Foundation\Exception\FoundationException;
-use PommProject\Foundation\Inflector;
 use PommProject\Foundation\ParameterHolder;
 use PommProject\Foundation\Where;
 use PommProject\ModelManager\Exception\GeneratorException;
@@ -54,6 +53,8 @@ class ModelGenerator extends BaseGenerator
         }
 
         $relationType = $relationsInfo->current()['type'] ?? null;
+        $trait = $relationType === 'table' ? 'WriteQueries' : 'ReadQueries';
+        $className = $this->getClassName($input);
 
         $this
             ->checkOverwrite($input)
@@ -62,9 +63,9 @@ class ModelGenerator extends BaseGenerator
                 $this->filename,
                 $this->mergeTemplate(
                     [
-                        'entity'        => $this->checkClassName(Inflector::studlyCaps($this->relation) ?? ''),
+                        'entity'        => $className,
                         'namespace'     => trim($this->namespace, '\\'),
-                        'trait'         => $relationType === 'table' ? 'WriteQueries' : 'ReadQueries',
+                        'trait'         => $trait,
                         'relation_type' => $relationType,
                         'relation'      => $this->phpDocText($this->relation),
                     ]
