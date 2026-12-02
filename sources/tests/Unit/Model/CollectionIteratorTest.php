@@ -66,10 +66,10 @@ SQL;
     {
         $collection = $this->getCollection();
         $collection->registerFilter(
-            function (array $values) { $values['id'] *= 2; return $values; }
+            function (array $values): array { $values['id'] *= 2; return $values; }
         )
             ->registerFilter(
-                function (array $values) {
+                function (array $values): array {
                     $values['some_data'] =
                         strlen((string) $values['some_data']) > 3
                         ? null
@@ -88,7 +88,7 @@ SQL;
     public function testGetWithWrongFilter(): void
     {
         $collection = $this->getCollection();
-        $collection->registerFilter(fn($values) => $values['id']);
+        $collection->registerFilter(fn($values): mixed => $values['id']);
 
         $this->expectException(ModelException::class);
         $this->expectExceptionMessage('Filters MUST return an array');

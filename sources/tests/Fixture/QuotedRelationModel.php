@@ -22,7 +22,7 @@ class QuotedRelationModel extends Model
 {
     public function __construct()
     {
-        $this->structure = (new RowStructure())
+        $this->structure = new RowStructure()
             ->setRelation('pomm_test."Order"')
             ->addField('id', 'int4');
         $this->flexibleEntityClass = QuotedRelation::class;

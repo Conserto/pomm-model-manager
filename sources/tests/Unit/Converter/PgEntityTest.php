@@ -83,7 +83,7 @@ final class PgEntityTest extends BaseTestCase
 
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())
+            new RowStructure()
             ->setRelation('some_type')
             ->addField('a_field', 'int4')
             ->addField('a_null_field', 'bool')
@@ -107,7 +107,7 @@ ROW;
         $session = $this->setUpSession($this->buildSession());
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())
+            new RowStructure()
             ->setRelation('some_type')
             ->addField('a_field', 'int4')
             ->addField('a_null_field', 'bool')
@@ -197,7 +197,7 @@ ROW;
     {
         return new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())
+            new RowStructure()
                 ->setRelation('pomm_test.text_entity')
                 ->addField('a', 'text')
                 ->addField('b', 'text')
@@ -429,7 +429,7 @@ ROW;
         $session->getConnection()->executeAnonymousQuery('create type pomm_test.textentity as (a text, b text, n int4)');
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())->setRelation('pomm_test.TextEntity')->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
+            new RowStructure()->setRelation('pomm_test.TextEntity')->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
         );
 
         self::assertSame('NULL::pomm_test.TextEntity', $converter->toPg(null, 'pomm_test.textentity', $session));
@@ -447,7 +447,7 @@ ROW;
         $session = $this->buildTextEntitySession();
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())->setRelation('text_entity')->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
+            new RowStructure()->setRelation('text_entity')->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
         );
 
         self::assertSame('NULL::pomm_test.text_entity', $converter->toPg(null, 'pomm_test.text_entity', $session));
@@ -486,7 +486,7 @@ ROW;
             ));
             $child = new PgEntity(
                 ComplexFixture::class,
-                (new RowStructure())->setRelation($relation)->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
+                new RowStructure()->setRelation($relation)->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
             );
             $session
                 ->getPoolerForType('converter')
@@ -494,7 +494,7 @@ ROW;
                 ->registerConverter('Child', $child, [$relation, $reportedName]);
             $parent = new PgEntity(
                 ComplexFixture::class,
-                (new RowStructure())->setRelation('pomm_test.parent')->addField('child', $reportedName)
+                new RowStructure()->setRelation('pomm_test.parent')->addField('child', $reportedName)
             );
 
             self::assertSame(sprintf('NULL::%s', $relation), $child->toPg(null, $reportedName, $session));
@@ -516,7 +516,7 @@ ROW;
     {
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())->setRelation('some_type')->addField('a_field', 'int4')
+            new RowStructure()->setRelation('some_type')->addField('a_field', 'int4')
         );
         $entity = $converter->fromPg('(1)', 'some_type', $this->setUpSession($this->buildSession()));
 
@@ -569,7 +569,7 @@ ROW;
         $session = $this->setUpSession($this->buildSession());
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())
+            new RowStructure()
                 ->setRelation('some_type')
                 ->addField('a_bool', 'bool')
                 ->addField('a_json', 'jsonb')
@@ -595,7 +595,7 @@ ROW;
         $session = $this->setUpSession($this->buildSession());
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())
+            new RowStructure()
                 ->setRelation('some_type')
                 ->addField('statuses', 'pomm_test.unknown_status[]')
                 ->addField('tags', 'text[]')
@@ -611,7 +611,7 @@ ROW;
         $session = $this->setUpSession($this->buildSession());
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())->setRelation('some_type')->addField('cn', 'pomm_test.complex_number[]')
+            new RowStructure()->setRelation('some_type')->addField('cn', 'pomm_test.complex_number[]')
         );
         $text = $session->getQueryManager()->query(
             "select json_build_object('cn', array[[row(1, 2)::pomm_test.complex_number], [row(3, 4)::pomm_test.complex_number]])::text as v"
@@ -629,7 +629,7 @@ ROW;
         $session = $this->setUpSession($this->buildSession());
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())
+            new RowStructure()
                 ->setRelation('some_type')
                 ->addField('cn', 'pomm_test.complex_number')
                 ->addField('cns', 'pomm_test.complex_number[]')
@@ -658,13 +658,13 @@ ROW;
                 'Keyed',
                 new PgEntity(
                     ComplexNumber::class,
-                    (new RowStructure())->setRelation('pomm_test.keyed')->setPrimaryKey(['id'])->addField('id', 'int4')->addField('n', 'int4')
+                    new RowStructure()->setRelation('pomm_test.keyed')->setPrimaryKey(['id'])->addField('id', 'int4')->addField('n', 'int4')
                 ),
                 ['pomm_test.keyed']
             );
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())->setRelation('some_type')->addField('k', 'pomm_test.keyed')->addField('ks', 'pomm_test.keyed[]')
+            new RowStructure()->setRelation('some_type')->addField('k', 'pomm_test.keyed')->addField('ks', 'pomm_test.keyed[]')
         );
         $entity = $converter->fromPg(
             '{"k": {}, "ks": [{}, {"n": 1}, {"id": 1, "n": 2}, {"id": 1, "n": 3}]}',
@@ -684,7 +684,7 @@ ROW;
     {
         $converter = new PgEntity(
             ComplexFixture::class,
-            (new RowStructure())->setRelation('some_type')->addField('amount', 'float8')
+            new RowStructure()->setRelation('some_type')->addField('amount', 'float8')
         );
 
         $this->expectException(ConverterException::class);

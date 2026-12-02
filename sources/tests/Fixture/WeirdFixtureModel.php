@@ -20,7 +20,7 @@ class WeirdFixtureModel extends Model
 
     public function __construct()
     {
-        $this->structure = (new RowStructure())
+        $this->structure = new RowStructure()
             ->setDefinition(['field_a' => 'int4', 'field_b' => 'bool', 'data_field' => 'varchar'])
             ->setRelation("(values (1, 't'::bool, 'one'), (2, 'f'::bool, 'two')) as weird_fixture (field_a, field_b, data_field)")
             ->setPrimaryKey(['field_a', 'field_b'])

@@ -30,9 +30,7 @@ class SimpleFixtureModel extends Model
      */
     public function doSimpleQuery(?Where $where = null, ?Projection $projection = null): CollectionIterator
     {
-        if ($where === null) {
-            $where = new Where();
-        }
+        $where ??= new Where();
 
         $projection ??= $this->createProjection();
 
