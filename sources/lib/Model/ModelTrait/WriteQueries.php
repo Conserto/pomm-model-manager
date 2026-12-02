@@ -106,6 +106,9 @@ trait WriteQueries
      * Update records according to where condition and fetch them with their new values. The alias, written after
      * "AS" and before the projection's fields, must be a plain SQL identifier.
      *
+     * Without updates, there is nothing to write: the records are fetched as they are with SELECT ... FOR UPDATE, which
+     * locks them as an update does, and no update trigger runs.
+     *
      * @return CollectionIterator<T>
      * @throws ModelException|SqlException
      * @throws \InvalidArgumentException when the alias is not a plain SQL identifier
@@ -130,7 +133,9 @@ trait WriteQueries
         }
 
         $sql = strtr(
-            "update :relation set :update where :condition returning :projection",
+            $updateStrings === []
+                ? "select :projection from :relation where :condition for update"
+                : "update :relation set :update where :condition returning :projection",
             [
                 ':relation' => $this->getStructure()->getRelation() . ($alias !== null ? ' AS ' . $alias : ''),
                 ':update' => implode(', ', $updateStrings),

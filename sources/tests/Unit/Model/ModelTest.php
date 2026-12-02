@@ -297,6 +297,26 @@ final class ModelTest extends BaseTestCase
         self::assertFalse($entity->get('a_boolean'));
     }
 
+    /** An entity without change is fetched again: there is no column to set, and PostgreSQL refuses an empty SET. */
+    public function testUpdateOneWithoutChange(): void
+    {
+        $model = $this->getWriteFixtureModel($this->buildSession());
+        $entity = $model->createAndSave(['a_varchar' => 'qwerty', 'a_boolean' => false]);
+
+        self::assertSame([], $entity->getModifiedColumns());
+        self::assertSame($model, $model->updateOne($entity));
+        self::assertInstanceOf(SimpleFixture::class, $entity);
+        self::assertSame('qwerty', $entity->get('a_varchar'));
+        self::assertSame(FlexibleEntityInterface::STATUS_EXIST, $entity->status());
+
+        // The record is gone: the entity becomes null, as with an update.
+        $model->deleteOne($entity);
+        self::assertInstanceOf(SimpleFixture::class, $entity);
+        self::assertSame([], $entity->getModifiedColumns());
+        $model->updateOne($entity);
+        self::assertNull($entity);
+    }
+
     public function testUpdateByPK(): void
     {
         $model = $this->getWriteFixtureModel($this->buildSession());
@@ -338,6 +358,49 @@ final class ModelTest extends BaseTestCase
             self::assertInstanceOf(SimpleFixture::class, $updatedEntity);
             self::assertSame(FlexibleEntityInterface::STATUS_EXIST, $updatedEntity->status());
             self::assertTrue($updatedEntity->get('a_boolean'));
+        }
+    }
+
+    /**
+     * Without change, the record is locked as an update locks it: the row's xmax holds the locking transaction. The
+     * fixture table is temporary, so another session cannot try to lock it.
+     */
+    public function testUpdateOneWithoutChangeLocksTheRecord(): void
+    {
+        $session = $this->buildSession();
+        $model = $this->getWriteFixtureModel($session);
+        $entity = $model->createAndSave(['a_varchar' => 'qwerty', 'a_boolean' => false]);
+        $sql = sprintf(
+            'select xmax = (txid_current() %% 4294967296)::text::xid as locked from %s where id = $*',
+            $model->getStructure()->getRelation()
+        );
+
+        $session->getConnection()->executeAnonymousQuery('begin');
+        try {
+            $model->updateOne($entity);
+            $row = $session->getQueryManager()->query($sql, [$entity['id']])->current();
+        } finally {
+            $session->getConnection()->executeAnonymousQuery('rollback');
+        }
+
+        self::assertSame(['locked' => true], $row);
+    }
+
+    public function testUpdateWhereWithoutUpdate(): void
+    {
+        $model = $this->getWriteFixtureModel($this->buildSession());
+        foreach (['one', 'two', 'three'] as $aValue) {
+            $model->createAndSave(['a_varchar' => $aValue, 'a_boolean' => false]);
+        }
+
+        $entities = $model->updateWhere(Where::createWhereIn('a_varchar', ['two', 'three']), [], 'wf');
+
+        $values = $entities->slice('a_varchar');
+        sort($values);
+        self::assertSame(['three', 'two'], $values);
+        foreach ($entities as $entity) {
+            self::assertSame(FlexibleEntityInterface::STATUS_EXIST, $entity->status());
+            self::assertFalse($entity->get('a_boolean'));
         }
     }
 
