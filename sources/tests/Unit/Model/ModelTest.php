@@ -161,6 +161,18 @@ final class ModelTest extends BaseTestCase
         self::assertSame(2, $model->doSimpleQuery($where)->count());
     }
 
+    /** A projection field whose name holds a double quote is written, read back, converted and sliced. */
+    public function testQueryWithAFieldNameHoldingADoubleQuote(): void
+    {
+        $model = $this->getSimpleFixtureModel($this->buildSession());
+        $projection = $model->createProjection()->setField('a"b', '%:id:% * 10', 'int4');
+
+        $collection = $model->doSimpleQuery(new Where('id < $*', [3]), $projection);
+
+        self::assertSame(10, $collection->current()['a"b']);
+        self::assertSame([10, 20], $collection->slice('a"b'));
+    }
+
     public function testFindAll(): void
     {
         $session = $this->buildSession();
