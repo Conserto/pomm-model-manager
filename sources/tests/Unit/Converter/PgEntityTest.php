@@ -441,6 +441,106 @@ ROW;
         self::assertSame(['a' => 'x"y', 'b' => null, 'n' => 3], $entity->fields());
     }
 
+    /** Nested entities, arrays and dates are converted when a row comes as JSON, as they are from a composite literal. */
+    public function testFromPgWithNestedJson(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $text = $session->getQueryManager()->query(<<<'SQL'
+            select json_build_object(
+                'id', 1, 'version_id', null,
+                'complex_number', row(1.5, 2.5)::pomm_test.complex_number,
+                'complex_numbers', array[row(3.5, 4.5)::pomm_test.complex_number, null],
+                'created_at', '2014-10-24 12:44:40+00'::timestamptz,
+                'updated_at', array['1982-04-21 23:12:43+00'::timestamptz]
+            )::text as v
+            SQL)->current()['v'];
+        $entity = $this->getComplexFixtureConverter()->fromPg($text, 'complex_fixture', $session);
+
+        self::assertInstanceOf(ComplexFixture::class, $entity);
+        self::assertSame(1, $entity['id']);
+        self::assertNull($entity['version_id']);
+        self::assertInstanceOf(ComplexNumber::class, $entity['complex_number']);
+        self::assertSame(2.5, $entity['complex_number']['imaginary']);
+        self::assertCount(2, $entity['complex_numbers']);
+        self::assertInstanceOf(ComplexNumber::class, $entity['complex_numbers'][0]);
+        self::assertSame(3.5, $entity['complex_numbers'][0]['real']);
+        self::assertNull($entity['complex_numbers'][1]);
+        self::assertEquals(new \DateTimeImmutable('2014-10-24 12:44:40+00'), $entity['created_at']);
+        self::assertEquals([new \DateTimeImmutable('1982-04-21 23:12:43+00')], $entity['updated_at']);
+    }
+
+    /** JSON booleans and json values are kept, numbers keep every digit. */
+    public function testFromPgWithJsonScalars(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())
+                ->setRelation('some_type')
+                ->addField('a_bool', 'bool')
+                ->addField('a_json', 'jsonb')
+                ->addField('ints', 'int4[]')
+                ->addField('a_float', 'float8')
+        );
+        $text = $session->getQueryManager()->query(<<<'SQL'
+            select json_build_object(
+                'a_bool', false, 'a_json', '{"x": [1, 2]}'::jsonb, 'ints', array[1, 2], 'a_float', 0.1::float8 + 0.2::float8
+            )::text as v
+            SQL)->current()['v'];
+        $entity = $converter->fromPg($text, 'some_type', $session);
+
+        self::assertSame(
+            ['a_bool' => false, 'a_json' => ['x' => [1, 2]], 'ints' => [1, 2], 'a_float' => 0.1 + 0.2],
+            $entity->fields()
+        );
+    }
+
+    /** Values JSON cannot convert by their type are kept as JSON gives them, as before. */
+    public function testFromPgWithJsonKeptValues(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())
+                ->setRelation('some_type')
+                ->addField('statuses', 'pomm_test.unknown_status[]')
+                ->addField('tags', 'text[]')
+        );
+        $entity = $converter->fromPg('{"statuses": ["new", "paid"], "tags": "{a,b}"}', 'some_type', $session);
+
+        self::assertSame(['statuses' => ['new', 'paid'], 'tags' => '{a,b}'], $entity->fields());
+    }
+
+    /** PostgreSQL does not record dimensions in the type: a sub-array keeps the array type. */
+    public function testFromPgWithJsonMultidimensionalArray(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())->setRelation('some_type')->addField('cn', 'pomm_test.complex_number[]')
+        );
+        $text = $session->getQueryManager()->query(
+            "select json_build_object('cn', array[[row(1, 2)::pomm_test.complex_number], [row(3, 4)::pomm_test.complex_number]])::text as v"
+        )->current()['v'];
+        $cn = $converter->fromPg($text, 'some_type', $session)['cn'];
+
+        self::assertCount(2, $cn);
+        self::assertInstanceOf(ComplexNumber::class, $cn[1][0]);
+        self::assertSame(3.0, $cn[1][0]['real']);
+    }
+
+    public function testFromPgWithJsonNumberOutOfRange(): void
+    {
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())->setRelation('some_type')->addField('amount', 'float8')
+        );
+
+        $this->expectException(ConverterException::class);
+        $this->expectExceptionMessage('out of range');
+        $converter->fromPg('{"amount": 1e400}', 'some_type', $this->setUpSession($this->buildSession()));
+    }
+
     /** @return array<string, array{string}> */
     public static function invalidDataProvider(): array
     {

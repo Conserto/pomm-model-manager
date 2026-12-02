@@ -106,6 +106,28 @@ EOSQL
     }
 
     /** @return array<string, array{string}> */
+    public static function channelProvider(): array
+    {
+        return [
+            'mixed case' => ['MyChannel'],
+            'SQL in the name' => ['probe; create table pomm_test.notify_probe (i int); --'],
+            'quote in the name' => ['a"b'],
+        ];
+    }
+
+    /** The channel is escaped as the Observer escapes it in its LISTEN: the notification arrives, nothing else runs. */
+    #[DataProvider('channelProvider')]
+    public function testSendNotifyEscapesTheChannel(string $channel): void
+    {
+        $modelLayer = $this->getModelLayer();
+
+        self::assertContains('payload', $modelLayer->sendNotifyWithObserver($channel, 'payload'));
+        self::assertNull(
+            $modelLayer->executeAnonymousQuery("select to_regclass('pomm_test.notify_probe') as t")->fetchRow(0)['t']
+        );
+    }
+
+    /** @return array<string, array{string}> */
     public static function isolationLevelProvider(): array
     {
         return [

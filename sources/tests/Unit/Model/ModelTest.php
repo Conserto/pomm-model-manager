@@ -10,6 +10,9 @@
 namespace PommProject\ModelManager\Tests\Unit\Model;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PommProject\ModelManager\Tests\Fixture\QuotedRelationModel;
+use PommProject\ModelManager\Tests\Fixture\QuotedRelation;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PommProject\Foundation\Exception\FoundationException;
 use PommProject\Foundation\Pager;
 use PommProject\Foundation\Session\Session;
@@ -353,6 +356,68 @@ final class ModelTest extends BaseTestCase
         self::assertInstanceOf(SimpleFixture::class, $updatedEntity);
         self::assertSame(FlexibleEntityInterface::STATUS_EXIST, $updatedEntity->status());
         self::assertTrue($updatedEntity->get('a_boolean'));
+    }
+
+    /**
+     * A relation quoted in SQL is also registered under the name PostgreSQL reports, which other structures use as a
+     * field type: nested rows of it are converted.
+     */
+    public function testConverterIsRegisteredUnderTheReportedTypeName(): void
+    {
+        $session = $this->buildSession();
+        $session->getModel(QuotedRelationModel::class);
+        $holder = $session->getPoolerForType('converter')->getConverterHolder();
+
+        self::assertTrue($holder->hasType('pomm_test."Order"'));
+        self::assertTrue($holder->hasType('pomm_test.Order'));
+
+        $converter = new PgEntity(
+            SimpleFixture::class,
+            (new RowStructure())->setRelation('some_type')->addField('order', 'pomm_test.Order')
+        );
+        $entity = $converter->fromPg('("(7)")', 'some_type', $session);
+
+        self::assertInstanceOf(QuotedRelation::class, $entity['order']);
+        self::assertSame(7, $entity['order']['id']);
+    }
+
+    /** A converter the user registered under that name is kept. */
+    public function testReportedTypeNameDoesNotReplaceARegisteredConverter(): void
+    {
+        $session = $this->buildSession();
+        $holder = $session->getPoolerForType('converter')->getConverterHolder();
+        $holder->registerConverter('UserOrder', new PgEntity(SimpleFixture::class, new RowStructure()), ['pomm_test.Order']);
+        $session->getModel(QuotedRelationModel::class);
+
+        self::assertSame($holder->getConverter('UserOrder'), $holder->getConverterForType('pomm_test.Order'));
+        self::assertTrue($holder->hasType('pomm_test."Order"'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function invalidAliasProvider(): array
+    {
+        return [
+            'SQL' => ['wf set a_boolean = true; --'],
+            'quoted' => ['"wf"'],
+            'empty' => [''],
+            'starting with a digit' => ['1wf'],
+        ];
+    }
+
+    #[DataProvider('invalidAliasProvider')]
+    public function testUpdateWhereRefusesAnInvalidAlias(string $alias): void
+    {
+        $model = $this->getWriteFixtureModel($this->buildSession());
+        $model->createAndSave(['a_varchar' => 'one', 'a_boolean' => false]);
+
+        try {
+            $model->updateWhere(Where::create('true'), ['a_boolean' => true], $alias);
+            self::fail('Expected InvalidArgumentException was not thrown.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('is not a plain SQL identifier', $e->getMessage());
+        }
+
+        self::assertSame(0, $model->countWhere('a_boolean'));
     }
 
     public function testDeleteOne(): void
