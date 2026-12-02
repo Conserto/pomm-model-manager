@@ -1,7 +1,7 @@
 == VERSION 5.0.0
 
  * BC BREAK - Requires conserto/pomm-foundation 5.0, now declared in require: its converter changes apply to models. See UPGRADE-5.0.md
- * BC BREAK - PHPUnit 11.5 replaces atoum: Tester\ModelSessionAtoum / VanillaSessionAtoum become ModelSessionTestCase / VanillaSessionTestCase. See UPGRADE-5.0.md
+ * BC BREAK - PHPUnit 13 replaces atoum: Tester\ModelSessionAtoum / VanillaSessionAtoum become ModelSessionTestCase / VanillaSessionTestCase. See UPGRADE-5.0.md
  * BC BREAK - PgEntity reads composite literals as PostgreSQL writes them: backslashes are kept, an empty field is NULL. See UPGRADE-5.0.md
  * BC BREAK - PgEntity raises a ConverterException on a wrong field count, or on a text that is neither a composite literal nor a JSON object. See UPGRADE-5.0.md
  * BC BREAK - PgEntity writes the structure's fields in the structure's order: an entity's missing field is NULL and its fields outside the structure are left out; an array must hold every field and no other key, a list one value per field. See UPGRADE-5.0.md
