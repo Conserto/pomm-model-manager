@@ -25,6 +25,7 @@
  * BC BREAK - ModelGenerator and EntityGenerator read the class_name parameter, like StructureGenerator: a relation named with a reserved word (list) or a dash can be generated. See UPGRADE-5.0.md
  * BC BREAK - Generators refuse a class name equal to a class the generated files import (Model, ReadQueries, WriteQueries, RowStructure, the flexible container), which produced broken code. See UPGRADE-5.0.md
  * BC BREAK - EntityGenerator refuses a missing or invalid flexible container, which produced code that did not parse. See UPGRADE-5.0.md
+ * Generators raise an InvalidClassNameException (a GeneratorException) when the class name is refused: catch it to tell a relation to rename from other generator errors. See UPGRADE-5.0.md
  * Fix StructureGenerator writing a relation name needing quotes (my-table, Order, a reserved word) as is, which broke the model's queries
  * The entity converter of a model is also registered under the type name PostgreSQL reports for its relation (public.Order for public."Order", myschema.account for MySchema.Account)
  * Fix FlexibleEntity sharing its custom fields (hasXxx() methods) between entity classes: extract() and getIterator() could drop computed fields

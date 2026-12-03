@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PommProject\Foundation\ParameterHolder;
 use PommProject\ModelManager\Exception\GeneratorException;
+use PommProject\ModelManager\Exception\InvalidClassNameException;
 use PommProject\ModelManager\Generator\BaseGenerator;
 use PommProject\ModelManager\Generator\EntityGenerator;
 use PommProject\ModelManager\Generator\ModelGenerator;
@@ -86,18 +87,23 @@ final class BaseGeneratorTest extends BaseTestCase
     /** An empty class_name is not given: the relation name is used, as with no parameter. */
     public function testEmptyClassNameParameterUsesTheRelationName(): void
     {
-        $this->expectException(GeneratorException::class);
+        $this->expectException(InvalidClassNameException::class);
         $this->expectExceptionMessage("'List' is not a valid PHP class name");
         new StructureGenerator($this->buildSession(), 'pomm_test', 'list', $this->directory . '/S.php', 'App')
             ->generate(new ParameterHolder(['class_name' => '']));
     }
 
+    /** A class_name that is not a string is a programming error, not a class name to change. */
     public function testClassNameParameterMustBeAString(): void
     {
-        $this->expectException(GeneratorException::class);
-        $this->expectExceptionMessage('The class_name parameter must be a string, array given');
-        new ModelGenerator($this->buildSession(), 'pomm_test', 'list', $this->directory . '/M.php', 'App')
-            ->generate(new ParameterHolder(['class_name' => ['ItemList']]));
+        try {
+            new ModelGenerator($this->buildSession(), 'pomm_test', 'list', $this->directory . '/M.php', 'App')
+                ->generate(new ParameterHolder(['class_name' => ['ItemList']]));
+            self::fail('A class_name that is not a string was accepted.');
+        } catch (GeneratorException $e) {
+            self::assertNotInstanceOf(InvalidClassNameException::class, $e);
+            self::assertStringContainsString('The class_name parameter must be a string, array given', $e->getMessage());
+        }
     }
 
     /** @return array<string, array{class-string<BaseGenerator>, string}> */
@@ -108,7 +114,7 @@ final class BaseGeneratorTest extends BaseTestCase
             'model: trait' => [ModelGenerator::class, 'WriteQueries'],
             'entity: flexible container' => [EntityGenerator::class, 'FlexibleEntity'],
             'structure: RowStructure' => [StructureGenerator::class, 'RowStructure'],
-            // The three generators refuse the same names: none of them leaves a relation half generated.
+            // The three generators refuse the same names, except the flexible container's: only the entity knows it.
             'structure: Model' => [StructureGenerator::class, 'Model'],
             'entity: ReadQueries' => [EntityGenerator::class, 'ReadQueries'],
             'model: RowStructure' => [ModelGenerator::class, 'RowStructure'],
@@ -129,7 +135,7 @@ final class BaseGeneratorTest extends BaseTestCase
             $arguments[] = FlexibleEntity::class;
         }
 
-        $this->expectException(GeneratorException::class);
+        $this->expectException(InvalidClassNameException::class);
         $this->expectExceptionMessage(sprintf("'%s' is the name of a class the generated files import", $className));
         new $generatorClass(...$arguments)->generate(new ParameterHolder(['class_name' => $className]));
     }
@@ -144,10 +150,15 @@ final class BaseGeneratorTest extends BaseTestCase
     #[DataProvider('invalidFlexibleContainerProvider')]
     public function testEntityNeedsAFlexibleContainerClass(?string $flexibleContainer): void
     {
-        $this->expectException(GeneratorException::class);
-        $this->expectExceptionMessage('is not a class name');
-        new EntityGenerator($this->buildSession(), 'pomm_test', 'list', $this->directory . '/E.php', 'App', $flexibleContainer)
-            ->generate(new ParameterHolder(['class_name' => 'ItemList']));
+        try {
+            new EntityGenerator($this->buildSession(), 'pomm_test', 'list', $this->directory . '/E.php', 'App', $flexibleContainer)
+                ->generate(new ParameterHolder(['class_name' => 'ItemList']));
+            self::fail('An invalid flexible container was accepted.');
+        } catch (GeneratorException $e) {
+            // The flexible container is not the class name of the relation: another class_name would not fix it.
+            self::assertNotInstanceOf(InvalidClassNameException::class, $e);
+            self::assertStringContainsString('is not a class name', $e->getMessage());
+        }
     }
 
     /** The class name is checked before the existing file: a bad name is reported first. */
@@ -157,7 +168,7 @@ final class BaseGeneratorTest extends BaseTestCase
         $file = $this->directory . '/E.php';
         touch($file);
 
-        $this->expectException(GeneratorException::class);
+        $this->expectException(InvalidClassNameException::class);
         $this->expectExceptionMessage("'List' is not a valid PHP class name");
         new EntityGenerator($this->buildSession(), 'pomm_test', 'list', $file, 'App', FlexibleEntity::class)
             ->generate(new ParameterHolder());
