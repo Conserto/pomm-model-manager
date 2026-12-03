@@ -10,10 +10,13 @@
 
 namespace PommProject\ModelManager\Converter;
 
+use PommProject\Foundation\Converter\ArrayValueConverterInterface;
+use PommProject\Foundation\Converter\CompositeLiteral;
 use PommProject\Foundation\Converter\ConverterInterface;
 use PommProject\Foundation\Converter\PgArray;
 use PommProject\Foundation\Converter\PgBoolean;
 use PommProject\Foundation\Converter\PgJson;
+use PommProject\Foundation\Converter\PgTypeName;
 use PommProject\Foundation\Exception\ConverterException;
 use PommProject\Foundation\Exception\FoundationException;
 use PommProject\Foundation\Session\Session;
@@ -25,16 +28,17 @@ use PommProject\ModelManager\Model\Projection;
 use PommProject\ModelManager\Model\RowStructure;
 
 /**
- * Entity converter. It handles row types and composite types.
+ * Entity converter. It handles row types and composite types. Its values can be PHP arrays (the entity's fields): in
+ * an array of entities, PgArray takes such an array as one entity, not as a sub-array.
  *
  * @copyright 2014 - 2015 Grégoire HUBERT
  * @author    Grégoire HUBERT
  * @license   X11 {@link http://opensource.org/licenses/mit-license.php}
- * @see       ConverterInterface
+ * @see       ArrayValueConverterInterface
  *
  * @template T of FlexibleEntityInterface
  */
-class PgEntity implements ConverterInterface
+class PgEntity implements ArrayValueConverterInterface
 {
     protected IdentityMapper $identityMapper;
 
@@ -54,6 +58,11 @@ class PgEntity implements ConverterInterface
     /**
      * Embeddable entities are converted here.
      *
+     * The data is either a composite literal, (field,field,...), as PostgreSQL writes a row or a composite value, or a
+     * JSON object keyed by field name (the result of json_build_object() or to_json()).
+     *
+     * @throws ConverterException when the data is neither a composite literal with as many fields as the structure,
+     *                            nor a JSON object
      * @throws FoundationException
      * @throws ModelException
      * @see ConverterInterface
@@ -62,11 +71,10 @@ class PgEntity implements ConverterInterface
      */
     public function fromPg(?string $data, string $type, Session $session): ?FlexibleEntityInterface
     {
-        if (empty($data)) {
+        // An empty text is not a composite literal, but it has always been read as null.
+        if ($data === null || $data === '') {
             return null;
         }
-
-        $data = trim($data, '()');
 
         $projection = new Projection(
             $this->flexibleEntityClass,
@@ -78,7 +86,7 @@ class PgEntity implements ConverterInterface
             $session
         );
 
-        $entity = $hydrationPlan->hydrate($this->transformData($data, $projection, $hydrationPlan));
+        $entity = $hydrationPlan->hydrate($this->transformData($data, $type, $projection, $hydrationPlan));
 
         return $this->cacheEntity($entity);
     }
@@ -87,35 +95,48 @@ class PgEntity implements ConverterInterface
      * Split data into an array prefixed with field names.
      *
      * @return array<string, mixed>
+     * @throws ConverterException
      */
-    private function transformData(string $data, Projection $projection, HydrationPlan $hydrationPlan): array
+    private function transformData(string $data, string $type, Projection $projection, HydrationPlan $hydrationPlan): array
     {
-        $outValues = json_decode($data, true);
+        $fieldNames = $projection->getFieldNames();
 
-        // Détecte si on est en JSON, permet de convertir les résultats de json_build_object
-        $isJson = json_last_error() === JSON_ERROR_NONE;
-
-        if ($isJson) {
-            // Si on est en JSON, les booléens, les tableaux et le json sont déjà bien convertis
-            $hydrationPlan->removeConverter(PgBoolean::class);
-            $hydrationPlan->removeConverter(PgArray::class);
-            $hydrationPlan->removeConverter(PgJson::class);
-        }  else {
-            $values = str_getcsv($data, escape: "\\" );
-            $definition = $projection->getFieldNames();
-            $outValues = [];
-            $valuesCount = count($values);
-
-            for ($index = 0; $index < $valuesCount; $index++) {
-                $fieldName = $definition[$index];
-                $outValues[$fieldName] = preg_match(':^{.*}$:', (string) $values[$index])
-                    ? stripcslashes((string) $values[$index])
-                    : $values[$index]
-                ;
-            }
+        if (!str_starts_with($data, '(')) {
+            return $this->transformJson($data, $type, $hydrationPlan);
         }
 
-        return $outValues;
+        $values = CompositeLiteral::parse($data);
+
+        if (count($values) !== count($fieldNames)) {
+            throw new ConverterException(
+                sprintf('Composite type "%s": %d fields read, %d expected.', $type, count($values), count($fieldNames))
+            );
+        }
+
+        return array_combine($fieldNames, $values);
+    }
+
+    /**
+     * Data from json_build_object() or to_json(): booleans, arrays and JSON values are already converted.
+     *
+     * @return array<string, mixed>
+     * @throws ConverterException
+     */
+    private function transformJson(string $data, string $type, HydrationPlan $hydrationPlan): array
+    {
+        $values = json_decode($data, true);
+
+        if (!is_array($values) || array_is_list($values) && $values !== []) {
+            throw new ConverterException(
+                sprintf('Type "%s": the data is neither a composite literal nor a JSON object.', $type)
+            );
+        }
+
+        $hydrationPlan->removeConverter(PgBoolean::class);
+        $hydrationPlan->removeConverter(PgArray::class);
+        $hydrationPlan->removeConverter(PgJson::class);
+
+        return $values;
     }
 
     /**
@@ -139,16 +160,13 @@ class PgEntity implements ConverterInterface
     public function toPg(mixed $data, string $type, Session $session): string
     {
         if ($data === null) {
-            return sprintf("NULL::%s", $type);
+            return sprintf("NULL::%s", PgTypeName::quote($type));
         }
-
-        $fields = $this->getFields($data);
-        $hydrationPlan = $this->createHydrationPlan($session);
 
         return sprintf(
             "row(%s)::%s",
-            implode(',', $hydrationPlan->dry($fields)),
-            $type
+            implode(',', $this->createHydrationPlan($session)->dry($this->getFields($data))),
+            PgTypeName::quote($type)
         );
     }
 
@@ -167,18 +185,63 @@ class PgEntity implements ConverterInterface
     }
 
     /**
-     * Return the fields array.
+     * Return the structure's fields, in the structure's order. They are written as a row, where each value is placed
+     * by its position.
      *
-     * @throws ConverterException
+     * - An entity: a missing field is null, a field outside the structure (a computed field) is left out.
+     * - An array with keys: it must hold every field of the structure (null for a NULL one) and no other key: a typo
+     *   or a forgotten field would write NULL without notice.
+     * - A list: the values are the structure's fields in order, and there must be one per field.
+     *
+     * @throws ConverterException when an array misses a field or holds another key, or a list the wrong number of values
      * @return array<string, mixed>
      */
     protected function getFields(array|FlexibleEntityInterface $data): array
     {
-        if (is_array($data)) {
-            $fields = $data;
-        } else {
+        $names = array_keys($this->rowStructure->getDefinition());
+
+        if (!is_array($data)) {
             $this->checkData($data);
-            $fields = $data->fields();
+            $data = $data->fields();
+        } elseif ($data !== [] && array_is_list($data)) {
+            if (count($data) !== count($names)) {
+                throw new ConverterException(sprintf(
+                    "%d values given for '%s', which has %d fields (%s).",
+                    count($data),
+                    $this->rowStructure->getRelation(),
+                    count($names),
+                    implode(', ', $names)
+                ));
+            }
+
+            $data = array_combine($names, $data);
+        } else {
+            $quote = static fn(int|string $key): string => sprintf("'%s'", $key);
+            $unknown = array_diff(array_keys($data), $names);
+            $missing = array_diff($names, array_keys($data));
+
+            if ($unknown !== []) {
+                throw new ConverterException(sprintf(
+                    "Unknown field(s) %s for '%s', whose fields are %s.",
+                    implode(', ', array_map($quote, $unknown)),
+                    $this->rowStructure->getRelation(),
+                    implode(', ', $names)
+                ));
+            }
+
+            if ($missing !== []) {
+                throw new ConverterException(sprintf(
+                    "Missing field(s) %s for '%s': give every field, null for a NULL one.",
+                    implode(', ', array_map($quote, $missing)),
+                    $this->rowStructure->getRelation()
+                ));
+            }
+        }
+
+        $fields = [];
+
+        foreach ($names as $name) {
+            $fields[$name] = $data[$name] ?? null;
         }
 
         return $fields;
@@ -224,24 +287,6 @@ class PgEntity implements ConverterInterface
             return null;
         }
 
-        $fields = $this->getFields($data);
-
-        return
-            sprintf("(%s)",
-                implode(',', array_map(function ($val) {
-                    $returned = $val;
-
-                    if ($val === null) {
-                        $returned = '';
-                    } elseif ($val === '') {
-                        $returned = '""';
-                    } elseif (preg_match('/[,\s]/', $val)) {
-                        $returned = sprintf('"%s"', str_replace('"', '""', $val));
-                    }
-
-                    return $returned;
-                }, $this->createHydrationPlan($session)->freeze($fields)
-                ))
-            );
+        return CompositeLiteral::write($this->createHydrationPlan($session)->freeze($this->getFields($data)));
     }
 }

@@ -7,7 +7,7 @@
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
-namespace PommProject\ModelManager\Test\Fixture;
+namespace PommProject\ModelManager\Tests\Fixture;
 
 use PommProject\Foundation\Session\Session;
 use PommProject\ModelManager\Model\Model;
@@ -20,7 +20,7 @@ class WithoutPKFixtureModel extends Model
     public function __construct()
     {
         $this->structure = new WithoutPKFixtureStructure();
-        $this->flexibleEntityClass = \PommProject\ModelManager\Test\Fixture\WithoutPKFixture::class;
+        $this->flexibleEntityClass = \PommProject\ModelManager\Tests\Fixture\WithoutPKFixture::class;
     }
 
     public function initialize(Session $session): void

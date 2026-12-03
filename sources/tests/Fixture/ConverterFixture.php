@@ -1,6 +1,6 @@
 <?php
 
-namespace PommProject\ModelManager\Test\Fixture;
+namespace PommProject\ModelManager\Tests\Fixture;
 
 use PommProject\ModelManager\Model\FlexibleEntity;
 

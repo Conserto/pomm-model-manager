@@ -7,7 +7,7 @@
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
-namespace PommProject\ModelManager\Test\Fixture;
+namespace PommProject\ModelManager\Tests\Fixture;
 
 use PommProject\ModelManager\Model\RowStructure;
 

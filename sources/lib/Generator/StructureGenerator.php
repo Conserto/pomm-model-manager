@@ -154,19 +154,11 @@ TEXT;
     /**
      * Fetch a table field information.
      *
-     * @throws GeneratorException|FoundationException
+     * @throws FoundationException
      */
     protected function getFieldInformation(int $tableOid): ConvertedResultIterator
     {
-        $fieldsInfo = $this->getInspector()->getTableFieldInformation($tableOid);
-
-        if ($fieldsInfo === null) {
-            throw new GeneratorException(
-                sprintf("Error while fetching fields information for table oid '%s'.", $tableOid)
-            );
-        }
-
-        return $fieldsInfo;
+        return $this->getInspector()->getTableFieldInformation($tableOid);
     }
 
     /**

@@ -25,7 +25,12 @@ use PommProject\ModelManager\Model\FlexibleEntity\FlexibleEntityInterface;
 abstract class FlexibleEntity extends FlexibleContainer implements \ArrayAccess
 {
     public static bool $strict = true;
-    protected static ?array $hasMethods = null;
+    /**
+     * Names of the custom "has" methods, per entity class.
+     *
+     * @var array<class-string<FlexibleEntity>, list<string>>
+     */
+    private static array $hasMethods = [];
 
     /**
      * Instantiate the entity and hydrate it with the given values.
@@ -194,13 +199,9 @@ abstract class FlexibleEntity extends FlexibleContainer implements \ArrayAccess
      */
     private function getCustomFields(): array
     {
-        if (static::$hasMethods === null) {
-            static::fillHasMethods($this);
-        }
-
         $customFields = [];
 
-        foreach (static::$hasMethods as $method) {
+        foreach (self::$hasMethods[static::class] ??= static::getHasMethods($this) as $method) {
             if (call_user_func([$this, sprintf("has%s", $method)]) === true) {
                 $customFields[Inflector::underscore(lcfirst((string) $method))] = call_user_func(
                     [$this, sprintf("get%s", $method)]
@@ -303,17 +304,21 @@ abstract class FlexibleEntity extends FlexibleContainer implements \ArrayAccess
     }
 
     /**
-     * When getIterator is called the first time, the list of "has" methods is set in a static attribute to boost
-     * performances.
+     * Return the custom "has" methods of the entity's class. The list is computed once per class, when getIterator()
+     * or extract() is first called, and cached to boost performances.
+     *
+     * @return list<string>
      */
-    protected static function fillHasMethods(FlexibleEntity $entity): void
+    protected static function getHasMethods(FlexibleEntity $entity): array
     {
-        static::$hasMethods = [];
+        $hasMethods = [];
 
         foreach (get_class_methods($entity) as $method) {
             if (preg_match('/^has([A-Z].*)$/', (string)$method, $matches)) {
-                static::$hasMethods[] = $matches[1];
+                $hasMethods[] = $matches[1];
             }
         }
+
+        return $hasMethods;
     }
 }
