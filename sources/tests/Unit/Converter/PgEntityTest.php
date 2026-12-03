@@ -282,7 +282,73 @@ ROW;
     {
         $session = $this->buildTextEntitySession();
         $converter = $this->getTextEntityConverter();
-        $data = ['n' => 3, 'extra' => 'left out', 'a' => 'x'];
+        $data = ['n' => 3, 'b' => null, 'a' => 'x'];
+
+        self::assertSame('(x,,3)', $converter->toPgStandardFormat($data, 'pomm_test.text_entity', $session));
+        self::assertSame(
+            "row(text 'x',NULL::text,int4 '3')::pomm_test.text_entity",
+            $converter->toPg($data, 'pomm_test.text_entity', $session)
+        );
+
+        $entity = $this->sendAsPostgresParameter($data, 'pomm_test.text_entity', $session);
+        self::assertSame(['a' => 'x', 'b' => null, 'n' => 3], $entity->fields());
+    }
+
+    /** An entity's field outside the structure, such as a computed field, is left out; a missing one is NULL. */
+    public function testEntityFieldOutsideTheStructureIsLeftOut(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $entity = new ComplexFixture(['n' => 3, 'computed' => 'left out', 'a' => 'x']);
+
+        self::assertSame(
+            "row(text 'x',NULL::text,int4 '3')::pomm_test.text_entity",
+            $this->getTextEntityConverter()->toPg($entity, 'pomm_test.text_entity', $session)
+        );
+    }
+
+    /** @return array<string, array{array<array-key, mixed>, string}> */
+    public static function invalidArrayProvider(): array
+    {
+        return [
+            'typo' => [['a' => 'x', 'b' => null, 'nn' => 3], "Unknown field(s) 'nn' for 'pomm_test.text_entity', whose fields are a, b, n."],
+            'numeric key' => [['a' => 'x', 'b' => null, 'n' => 3, 1 => 'y'], "Unknown field(s) '1' for 'pomm_test.text_entity'"],
+            'extra key' => [['a' => 'x', 'b' => null, 'n' => 3, 'extra' => 'y'], "Unknown field(s) 'extra' for 'pomm_test.text_entity'"],
+            'missing field' => [['a' => 'x', 'n' => 3], "Missing field(s) 'b' for 'pomm_test.text_entity': give every field, null for a NULL one."],
+            'empty' => [[], "Missing field(s) 'a', 'b', 'n' for 'pomm_test.text_entity'"],
+            'int keys, not a list' => [[2 => 3, 0 => 'x', 1 => null], "Unknown field(s) '2', '0', '1' for 'pomm_test.text_entity'"],
+            'short list' => [['x', 3], "2 values given for 'pomm_test.text_entity', which has 3 fields (a, b, n)."],
+            'long list' => [['x', 'y', 3, 4], "4 values given for 'pomm_test.text_entity', which has 3 fields"],
+        ];
+    }
+
+    /**
+     * An array that does not match the structure is refused: its values would be written NULL, or in the wrong column,
+     * without notice.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    #[DataProvider('invalidArrayProvider')]
+    public function testArrayNotMatchingTheStructureIsRefused(array $data, string $message): void
+    {
+        $session = $this->buildTextEntitySession();
+        $converter = $this->getTextEntityConverter();
+
+        foreach (['toPg', 'toPgStandardFormat'] as $method) {
+            try {
+                $converter->$method($data, 'pomm_test.text_entity', $session);
+                self::fail(sprintf('%s() accepted an array that does not match the structure.', $method));
+            } catch (ConverterException $e) {
+                self::assertStringContainsString($message, $e->getMessage());
+            }
+        }
+    }
+
+    /** A list holds the structure's fields in order. */
+    public function testListIsWrittenInStructureOrder(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $converter = $this->getTextEntityConverter();
+        $data = ['x', null, 3];
 
         self::assertSame('(x,,3)', $converter->toPgStandardFormat($data, 'pomm_test.text_entity', $session));
         self::assertSame(
@@ -301,7 +367,7 @@ ROW;
     public function testArrayOfEntitiesGivenAsPhpArrays(): void
     {
         $session = $this->buildTextEntitySession();
-        $values = [['a' => 'x', 'n' => 1], ['a' => 'y', 'b' => 'z', 'n' => 2]];
+        $values = [['a' => 'x', 'b' => null, 'n' => 1], ['a' => 'y', 'b' => 'z', 'n' => 2]];
 
         $entities = $this->sendAsPostgresParameter($values, 'pomm_test.text_entity[]', $session);
 
@@ -310,6 +376,28 @@ ROW;
         self::assertInstanceOf(ComplexFixture::class, $entities[0]);
         self::assertSame(['a' => 'x', 'b' => null, 'n' => 1], $entities[0]->fields());
         self::assertSame(['a' => 'y', 'b' => 'z', 'n' => 2], $entities[1]->fields());
+    }
+
+    /** In an array of entities, an entity's fields can be given as a list too. */
+    public function testArrayOfEntitiesGivenAsLists(): void
+    {
+        $session = $this->buildTextEntitySession();
+
+        $entities = $this->sendAsPostgresParameter([['x', null, 1], ['y', 'z', 2]], 'pomm_test.text_entity[]', $session);
+
+        self::assertIsArray($entities);
+        self::assertSame(['a' => 'x', 'b' => null, 'n' => 1], $entities[0]->fields());
+        self::assertSame(['a' => 'y', 'b' => 'z', 'n' => 2], $entities[1]->fields());
+    }
+
+    /** An array of entities is refused when one of its PHP arrays does not match the structure. */
+    public function testArrayOfEntitiesWithAnInvalidElementIsRefused(): void
+    {
+        $session = $this->buildTextEntitySession();
+
+        $this->expectException(ConverterException::class);
+        $this->expectExceptionMessage("Missing field(s) 'b' for 'pomm_test.text_entity'");
+        $this->sendAsPostgresParameter([['a' => 'x', 'b' => null, 'n' => 1], ['a' => 'y', 'n' => 2]], 'pomm_test.text_entity[]', $session);
     }
 
     public function testMixedCaseTypeNameIsQuoted(): void
@@ -322,7 +410,7 @@ ROW;
 
         self::assertSame('NULL::pomm_test."TextEntity"', $converter->toPg(null, 'pomm_test.TextEntity', $session));
 
-        $sql = $converter->toPg(['a' => 'x', 'n' => 3], 'pomm_test.TextEntity', $session);
+        $sql = $converter->toPg(['a' => 'x', 'b' => null, 'n' => 3], 'pomm_test.TextEntity', $session);
         self::assertStringEndsWith('::pomm_test."TextEntity"', $sql);
 
         $text = $session->getQueryManager()->query(sprintf('select (%s)::text as v', $sql))->current()['v'];

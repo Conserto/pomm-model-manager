@@ -185,22 +185,62 @@ class PgEntity implements ArrayValueConverterInterface
     }
 
     /**
-     * Return the structure's fields, in the structure's order: a missing field is null, a field outside the structure
-     * is left out. They are written as a row, where each value is placed by its position.
+     * Return the structure's fields, in the structure's order. They are written as a row, where each value is placed
+     * by its position.
      *
-     * @throws ConverterException
+     * - An entity: a missing field is null, a field outside the structure (a computed field) is left out.
+     * - An array with keys: it must hold every field of the structure (null for a NULL one) and no other key: a typo
+     *   or a forgotten field would write NULL without notice.
+     * - A list: the values are the structure's fields in order, and there must be one per field.
+     *
+     * @throws ConverterException when an array misses a field or holds another key, or a list the wrong number of values
      * @return array<string, mixed>
      */
     protected function getFields(array|FlexibleEntityInterface $data): array
     {
+        $names = array_keys($this->rowStructure->getDefinition());
+
         if (!is_array($data)) {
             $this->checkData($data);
             $data = $data->fields();
+        } elseif ($data !== [] && array_is_list($data)) {
+            if (count($data) !== count($names)) {
+                throw new ConverterException(sprintf(
+                    "%d values given for '%s', which has %d fields (%s).",
+                    count($data),
+                    $this->rowStructure->getRelation(),
+                    count($names),
+                    implode(', ', $names)
+                ));
+            }
+
+            $data = array_combine($names, $data);
+        } else {
+            $quote = static fn(int|string $key): string => sprintf("'%s'", $key);
+            $unknown = array_diff(array_keys($data), $names);
+            $missing = array_diff($names, array_keys($data));
+
+            if ($unknown !== []) {
+                throw new ConverterException(sprintf(
+                    "Unknown field(s) %s for '%s', whose fields are %s.",
+                    implode(', ', array_map($quote, $unknown)),
+                    $this->rowStructure->getRelation(),
+                    implode(', ', $names)
+                ));
+            }
+
+            if ($missing !== []) {
+                throw new ConverterException(sprintf(
+                    "Missing field(s) %s for '%s': give every field, null for a NULL one.",
+                    implode(', ', array_map($quote, $missing)),
+                    $this->rowStructure->getRelation()
+                ));
+            }
         }
 
         $fields = [];
 
-        foreach (array_keys($this->rowStructure->getDefinition()) as $name) {
+        foreach ($names as $name) {
             $fields[$name] = $data[$name] ?? null;
         }
 
