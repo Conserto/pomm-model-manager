@@ -81,10 +81,8 @@ class PgEntity implements ArrayValueConverterInterface
             $this->rowStructure->getDefinition()
         );
 
-        $hydrationPlan = new HydrationPlan(
-            $projection,
-            $session
-        );
+        /** @var HydrationPlan<T> $hydrationPlan */
+        $hydrationPlan = new HydrationPlan($projection, $session);
 
         $entity = $hydrationPlan->hydrate($this->transformData($data, $type, $projection, $hydrationPlan));
 
@@ -93,7 +91,9 @@ class PgEntity implements ArrayValueConverterInterface
 
     /**
      * Split data into an array prefixed with field names.
-     *
+     * @param string $data
+     * @param Projection<T> $projection
+     * @param HydrationPlan<T> $hydrationPlan
      * @return array<string, mixed>
      * @throws ConverterException
      */
@@ -119,6 +119,7 @@ class PgEntity implements ArrayValueConverterInterface
     /**
      * Data from json_build_object() or to_json(): booleans, arrays and JSON values are already converted.
      *
+     * @param HydrationPlan<T> $hydrationPlan
      * @return array<string, mixed>
      * @throws ConverterException
      */
@@ -136,11 +137,23 @@ class PgEntity implements ArrayValueConverterInterface
         $hydrationPlan->removeConverter(PgArray::class);
         $hydrationPlan->removeConverter(PgJson::class);
 
-        return $values;
+        $fields = [];
+
+        // PHP turns a numeric key into an integer: no entity field can have such a name.
+        foreach ($values as $name => $value) {
+            if (!is_string($name)) {
+                throw new ConverterException(sprintf('Type "%s": the JSON object has a numeric key "%d".', $type, $name));
+            }
+
+            $fields[$name] = $value;
+        }
+
+        return $fields;
     }
 
     /**
      * Check entity against the cache
+     * @param T $entity
      * @return T
      */
     public function cacheEntity(FlexibleEntityInterface $entity): FlexibleEntityInterface
@@ -155,7 +168,7 @@ class PgEntity implements ArrayValueConverterInterface
      * @throws FoundationException
      * @throws ModelException
      * @see ConverterInterface
-     * @param T|array|null $data
+     * @param T|array<array-key, mixed>|null $data
      */
     public function toPg(mixed $data, string $type, Session $session): string
     {
@@ -165,23 +178,26 @@ class PgEntity implements ArrayValueConverterInterface
 
         return sprintf(
             "row(%s)::%s",
-            implode(',', $this->createHydrationPlan($session)->dry($this->getFields($data))),
+            implode(',', $this->written($this->createHydrationPlan($session)->dry($this->getFields($data)), false)),
             PgTypeName::quote($type)
         );
     }
 
     /**
      * Create a new hydration plan.
-     *
+     * @param Session $session
+     * @return HydrationPlan<T>
      * @throws FoundationException
      * @throws ModelException
      */
     protected function createHydrationPlan(Session $session): HydrationPlan
     {
-        return new HydrationPlan(
+        /** @var HydrationPlan<T> $hydrationPlan */
+        $hydrationPlan = new HydrationPlan(
             new Projection($this->flexibleEntityClass, $this->rowStructure->getDefinition()),
             $session
         );
+        return $hydrationPlan;
     }
 
     /**
@@ -193,8 +209,9 @@ class PgEntity implements ArrayValueConverterInterface
      *   or a forgotten field would write NULL without notice.
      * - A list: the values are the structure's fields in order, and there must be one per field.
      *
-     * @throws ConverterException when an array misses a field or holds another key, or a list the wrong number of values
+     * @param array<array-key, mixed>|T $data
      * @return array<string, mixed>
+     * @throws ConverterException when an array misses a field or holds another key, or a list the wrong number of values
      */
     protected function getFields(array|FlexibleEntityInterface $data): array
     {
@@ -251,10 +268,10 @@ class PgEntity implements ArrayValueConverterInterface
      * Check if the given data is the right entity.
      *
      * @param T $data
-     * @return PgEntity
+     * @return $this
      * @throws ConverterException
      */
-    protected function checkData(FlexibleEntityInterface $data): PgEntity
+    protected function checkData(FlexibleEntityInterface $data): static
     {
         if (!$data instanceof $this->flexibleEntityClass) {
             throw new ConverterException(
@@ -272,7 +289,7 @@ class PgEntity implements ArrayValueConverterInterface
     /**
      * @see ConverterInterface
      *
-     * @param T|array|null $data
+     * @param T|array<array-key, mixed>|null $data
      * @param string $type
      * @param Session $session
      * @return string|null
@@ -287,6 +304,33 @@ class PgEntity implements ArrayValueConverterInterface
             return null;
         }
 
-        return CompositeLiteral::write($this->createHydrationPlan($session)->freeze($this->getFields($data)));
+        return CompositeLiteral::write(
+            $this->written($this->createHydrationPlan($session)->freeze($this->getFields($data)), true)
+        );
+    }
+
+    /**
+     * The fields as their converters wrote them. Every field of the structure has a converter, which writes a string
+     * (or null for a standard format value), so another value means a converter breaking its contract.
+     *
+     * @param array<string, mixed> $values
+     * @return ($nullable is true ? array<string, ?string> : array<string, string>)
+     * @throws ConverterException
+     */
+    private function written(array $values, bool $nullable): array
+    {
+        $written = [];
+
+        foreach ($values as $name => $value) {
+            if (!is_string($value) && !($nullable && $value === null)) {
+                throw new ConverterException(
+                    sprintf('Field "%s" was written as %s instead of a string.', $name, get_debug_type($value))
+                );
+            }
+
+            $written[$name] = $value;
+        }
+
+        return $written;
     }
 }

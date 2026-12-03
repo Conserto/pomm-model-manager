@@ -10,9 +10,12 @@
 namespace PommProject\ModelManager\Tests\Unit\Model;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PommProject\Foundation\Converter\ConverterHolder;
 use PommProject\Foundation\Converter\ConverterPooler;
 use PommProject\Foundation\Session\Session;
+use PommProject\ModelManager\Exception\ModelException;
+use PommProject\ModelManager\Model\FlexibleEntity\FlexibleEntityInterface;
 use PommProject\ModelManager\Model\ModelPooler;
 use PommProject\ModelManager\Tester\VanillaSessionTestCase;
 use PommProject\ModelManager\Tests\Fixture\SimpleFixtureModel;
@@ -41,5 +44,22 @@ final class ModelPoolerTest extends VanillaSessionTestCase
 
         self::assertInstanceOf($modelClass, $modelInstance);
         self::assertSame($modelInstance, $session->getClientUsingPooler('model', $modelClass), 'Client is not in the ClientHolder.');
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function notAModelClassProvider(): array
+    {
+        return [
+            'missing class' => ['App\\NoSuchModel', 'class does not exist'],
+            'interface' => [FlexibleEntityInterface::class, 'not a class'],
+        ];
+    }
+
+    #[DataProvider('notAModelClassProvider')]
+    public function testGetClientNotAClass(string $identifier, string $reason): void
+    {
+        $this->expectException(ModelException::class);
+        $this->expectExceptionMessage(sprintf("Could not instantiate Model class '%s'. (Reason: %s).", $identifier, $reason));
+        $this->buildSession()->getClientUsingPooler('model', $identifier);
     }
 }

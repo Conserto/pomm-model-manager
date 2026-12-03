@@ -6,6 +6,7 @@ ModelManager 5.0 runs on Foundation 5.0. Read the sections that match what your 
 - Test suites built on the `Tester\*` helpers move from atoum to PHPUnit (section 2).
 - `PgEntity`, the converter of rows and composite types, reads and writes them as PostgreSQL does (section 3).
 - Subclasses of `FlexibleEntity` that used `$hasMethods` or `fillHasMethods()` must be updated (section 4).
+- Classes extending ModelManager's classes, implementing `FlexibleEntityInterface` or analysed with PHPStan may need changes: return types, properties and generics are stricter (section 5).
 
 ## 1. Foundation 5.0
 
@@ -52,7 +53,7 @@ Reading (`fromPg()`):
 
 - A field holding a backslash is read as stored: it used to be doubled. A NULL text field is read `null`: it used to be read `''`.
 - A text with another number of fields than the structure raises a `ConverterException`. It used to give wrong values or an undefined index.
-- A text that does not start with `(` is read as a JSON object keyed by field name (the result of `json_build_object()` or `to_json()`), as before. A row with a single numeric field, such as `(1)`, used to be taken for JSON and failed. A text that is neither a composite literal nor a JSON object raises a `ConverterException`.
+- A text that does not start with `(` is read as a JSON object keyed by field name (the result of `json_build_object()` or `to_json()`), as before. A row with a single numeric field, such as `(1)`, used to be taken for JSON and failed. A text that is neither a composite literal nor a JSON object, or a JSON object with a numeric key, raises a `ConverterException`.
 - An empty text is still read `null`.
 
 Writing:
@@ -71,3 +72,71 @@ Code that worked around the former reading (unescaping backslashes, turning `''`
 
 - `protected static ?array $hasMethods` is now `private static array $hasMethods`, keyed by class name. Subclasses must not use it.
 - `protected static function fillHasMethods(FlexibleEntity $entity): void` is replaced with `protected static function getHasMethods(FlexibleEntity $entity): array`, which returns the method names (without `has`) instead of storing them. A subclass overriding `fillHasMethods()` to change the list must override `getHasMethods()` and return it.
+
+## 5. Stricter types
+
+The library is analysed by PHPStan at the highest level. Its declared types now say what the code does, which changes a few declarations.
+
+### Fluent methods return `static`
+
+Methods returning `$this` declare `static` instead of `self` or the class name. A subclass or an implementation overriding one of them must declare `static` too (or a narrower type), or PHP refuses to load it:
+
+| Class | Methods |
+|---|---|
+| `FlexibleEntityInterface` | `hydrate()`, `status()` (`int\|static`) |
+| `FlexibleContainer` | `hydrate()`, `checkAttribute()` |
+| `StatefulEntityTrait` | `status()` (`int\|static`) |
+| `ModifiedColumnEntityTrait` | `addModifiedColumn()`, `removeModifiedColumn()` |
+| `Model` | `checkFlexibleEntity()` |
+| `ModelTrait\ReadQueries` | `checkPrimaryKey()` |
+| `ModelTrait\WriteQueries` | `insertOne()`, `updateOne()`, `deleteOne()` |
+| `Projection` | `setField()`, `setFieldType()`, `unsetField()`, `unsetFields()` |
+| `RowStructure` | `setDefinition()`, `inherits()`, `setRelation()`, `setPrimaryKey()`, `addField()` |
+| `CollectionIterator` | `registerFilter()`, `clearFilters()` |
+| `HydrationPlan` | `loadConverters()`, `removeConverter()` |
+| `IdentityMapper` | `clear()` |
+| `Converter\PgEntity` | `checkData()` |
+
+```diff
+ class User extends FlexibleEntity
+ {
+-    public function hydrate(array $fields): FlexibleEntityInterface
++    public function hydrate(array $fields): static
+```
+
+Callers are not affected: `static` is the type they already got.
+
+### `Model::$structure` and `Model::$flexibleEntityClass` are not nullable
+
+They are declared `protected RowStructure $structure` and `protected string $flexibleEntityClass` (with `class-string`), without a `null` default. A model sets them in its constructor, as generated models do, which is unchanged. `getStructure()` and `getFlexibleEntityClass()` still raise a `ModelException` when they were not set.
+
+- A model redeclaring either property (`protected $structure;`, `protected ?string $flexibleEntityClass = null;`) must remove the redeclaration: PHP refuses a property whose type differs from the parent's.
+- Code comparing them with `null` (`$this->structure === null`) must use `isset($this->structure)`: reading an uninitialized typed property raises an `Error`.
+
+### Read-only properties
+
+`Projection::$flexibleEntityClass`, `HydrationPlan::$projection`, `CollectionIterator::$projection` and `CollectionIterator::$hydrationPlan` are `readonly`: set by the constructor, never changed. A subclass assigning one of them afterwards gets an `Error`; reading them is unchanged.
+
+### `FlexibleEntity` and `RowStructure` take string keys only
+
+Their array access (`$entity['name']`, `$structure['name']`) is keyed by field name:
+
+- `offsetExists()` returns `false` for a key that is not a string;
+- `offsetGet()`, `offsetSet()` and `offsetUnset()` raise an `InvalidArgumentException` for such a key, and `RowStructure::offsetSet()` also for a type that is not a string.
+
+They used to pass the key on, and PHP converted it or failed further on. `FlexibleEntity::has()` and `offsetExists()` return a `bool` even when a custom `hasXxx()` method returns another value.
+
+`FlexibleContainer::__call()` raises a `ModelException` for `setXxx()` called without a value. It used to store `null` with a PHP warning. `FlexibleEntity`, which has its own `__call()`, is not concerned yet.
+
+### Other changes
+
+- `HydrationPlan::getFieldType()` returns `?string`, as `Projection::getFieldType()` does: a field added to a projection without a type has none.
+- `CollectionIterator::slice()` raises a `ModelException` for a field without a type, instead of a `TypeError`.
+
+### Generics, for PHPStan users
+
+`Model`, `CollectionIterator`, `HydrationPlan`, `Projection` and `PgEntity` declare the entity class they handle as a template type, `T of FlexibleEntityInterface`.
+
+- `CollectionIterator`, `HydrationPlan` and `Projection` are covariant: a `CollectionIterator<User>` is a `CollectionIterator<FlexibleEntityInterface>`.
+- `Projection`'s type defaults to `FlexibleEntityInterface`, so `Projection` without a type is accepted. The other classes need one where your code declares them (`Model<User>`, `CollectionIterator<User>`), or PHPStan reports `missingType.generics` at level 6 and above.
+
