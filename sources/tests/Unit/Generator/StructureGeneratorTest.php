@@ -13,7 +13,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PommProject\Foundation\ParameterHolder;
 use PommProject\Foundation\Session\Session;
-use PommProject\ModelManager\Exception\GeneratorException;
+use PommProject\ModelManager\Exception\InvalidClassNameException;
 use PommProject\ModelManager\Generator\BaseGenerator;
 use PommProject\ModelManager\Generator\EntityGenerator;
 use PommProject\ModelManager\Generator\ModelGenerator;
@@ -115,7 +115,7 @@ SQL);
     #[DataProvider('reservedWordProvider')]
     public function testReservedWordIsRefusedAsClassName(string $relation, string $className): void
     {
-        $this->expectException(GeneratorException::class);
+        $this->expectException(InvalidClassNameException::class);
         $this->expectExceptionMessage(sprintf("'%s' is not a valid PHP class name", $className));
         new EntityGenerator($this->buildSession(), 'pomm_test', $relation, $this->directory . '/E.php', 'App', 'App\Container')
             ->generate(new ParameterHolder());
@@ -131,7 +131,7 @@ SQL);
     #[DataProvider('reservedClassNameParameterProvider')]
     public function testReservedClassNameParameterIsRefused(string $className): void
     {
-        $this->expectException(GeneratorException::class);
+        $this->expectException(InvalidClassNameException::class);
         $this->expectExceptionMessage(sprintf("'%s' is not a valid PHP class name", $className));
         new StructureGenerator($this->buildSession(), 'pomm_test', "we'ird", $this->directory . '/S.php', 'App')
             ->generate(new ParameterHolder(['class_name' => $className]));
@@ -167,7 +167,7 @@ SQL);
             try {
                 $generator->generate(new ParameterHolder());
                 self::fail(sprintf('%s accepted an invalid class name.', $generator::class));
-            } catch (GeneratorException $e) {
+            } catch (InvalidClassNameException $e) {
                 self::assertStringContainsString("'We'ird' is not a valid PHP class name", $e->getMessage());
             }
         }

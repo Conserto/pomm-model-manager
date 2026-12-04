@@ -11,7 +11,6 @@ namespace PommProject\ModelManager\Generator;
 
 use PommProject\Foundation\ConvertedResultIterator;
 use PommProject\Foundation\Exception\FoundationException;
-use PommProject\Foundation\Inflector;
 use PommProject\Foundation\Inspector\Inspector;
 use PommProject\Foundation\ParameterHolder;
 use PommProject\ModelManager\Exception\GeneratorException;
@@ -45,9 +44,7 @@ Class and fields comments are inspected from table and fields comments.Just add 
 @see http://www.postgresql.org/docs/9.0/static/sql-comment.html
 TEXT;
 
-        /** @var string $className */
-        $className = $input->getParameter('class_name', Inflector::studlyCaps($this->relation));
-        $className = $this->checkClassName(is_string($className) ? $className : '');
+        $className = $this->getClassName($input);
 
         $this
             ->outputFileCreation($output)

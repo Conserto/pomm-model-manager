@@ -10,9 +10,11 @@
 namespace PommProject\ModelManager\Generator;
 
 use PommProject\Foundation\Exception\FoundationException;
+use PommProject\Foundation\Inflector;
 use PommProject\Foundation\Inspector\Inspector;
 use PommProject\Foundation\ParameterHolder;
 use PommProject\ModelManager\Exception\GeneratorException;
+use PommProject\ModelManager\Exception\InvalidClassNameException;
 use PommProject\ModelManager\Session;
 
 /**
@@ -26,6 +28,9 @@ use PommProject\ModelManager\Session;
  */
 abstract class BaseGenerator
 {
+    /** Short names of the classes the generated structure and model files import. */
+    private const array IMPORTED_CLASSES = ['Model', 'ReadQueries', 'WriteQueries', 'RowStructure'];
+
     public function __construct(
         private Session $session,
         protected string $schema,
@@ -128,10 +133,59 @@ abstract class BaseGenerator
     }
 
     /**
-     * Check that a class name derived from a relation name is a valid PHP class name, which the generated code
-     * declares and uses as is: the right characters, and not a word PHP reserves.
+     * Return the class name of the generated code: the class_name parameter when given and not empty, the relation
+     * name in StudlyCaps otherwise. Give the same class_name to the structure, model and entity generators of a
+     * relation: the generated model refers to the entity and structure classes by this name. Name the generated files
+     * after it too, so that an autoloader finds the classes.
      *
-     * @throws GeneratorException
+     * The class cannot take the short name of a class the generated files import. The three generators refuse the
+     * same names (Model, ReadQueries, WriteQueries, RowStructure), so that they all accept or all refuse a relation,
+     * except the short name of the flexible container: only the entity generator knows it. A caller that generates
+     * the three files checks that one before running them, or the structure and model are written and the entity
+     * refused.
+     *
+     * @param list<string> $importedClasses Other short names the generated file imports.
+     * @throws InvalidClassNameException when the class name is refused: another class_name fixes it
+     * @throws GeneratorException when the class_name parameter is not a string
+     */
+    protected function getClassName(ParameterHolder $input, array $importedClasses = []): string
+    {
+        $className = $input->getParameter('class_name');
+
+        if ($className === null || $className === '') {
+            $className = Inflector::studlyCaps($this->relation);
+        }
+
+        if (!is_string($className)) {
+            throw new GeneratorException(sprintf(
+                "The class_name parameter must be a string, %s given (relation '%s.%s').",
+                get_debug_type($className),
+                $this->schema,
+                $this->relation
+            ));
+        }
+
+        $this->checkClassName($className);
+
+        foreach ([...self::IMPORTED_CLASSES, ...$importedClasses] as $importedClass) {
+            if (strcasecmp($className, $importedClass) === 0) {
+                throw new InvalidClassNameException(sprintf(
+                    "'%s' is the name of a class the generated files import (relation '%s.%s'): give another class_name.",
+                    $className,
+                    $this->schema,
+                    $this->relation
+                ));
+            }
+        }
+
+        return $className;
+    }
+
+    /**
+     * Check that a class name is a valid PHP class name, which the generated code declares and uses as is: the right
+     * characters, and not a word PHP reserves.
+     *
+     * @throws InvalidClassNameException
      */
     protected function checkClassName(string $className): string
     {
@@ -151,7 +205,7 @@ abstract class BaseGenerator
         if (preg_match('/^[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*\z/', $className) !== 1
             || in_array(strtolower($className), $reserved, true)
         ) {
-            throw new GeneratorException(sprintf(
+            throw new InvalidClassNameException(sprintf(
                 "'%s' is not a valid PHP class name (relation '%s.%s').",
                 $className,
                 $this->schema,

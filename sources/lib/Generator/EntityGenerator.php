@@ -9,7 +9,6 @@
  */
 namespace PommProject\ModelManager\Generator;
 
-use PommProject\Foundation\Inflector;
 use PommProject\Foundation\ParameterHolder;
 use PommProject\ModelManager\Exception\GeneratorException;
 
@@ -26,11 +25,25 @@ class EntityGenerator extends BaseGenerator
     /**
      * Generate Entity file.
      *
-     * @throws GeneratorException
+     * @throws GeneratorException when the flexible container is not a class name
      * @see BaseGenerator
      */
     public function generate(ParameterHolder $input, array $output = []): array
     {
+        $flexibleContainer = $this->flexibleContainer ?? '';
+
+        if (preg_match('/^\\\\?[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*(\\\\[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)*\z/', $flexibleContainer) !== 1) {
+            throw new GeneratorException(sprintf(
+                "The flexible container '%s' is not a class name (relation '%s.%s').",
+                $flexibleContainer,
+                $this->schema,
+                $this->relation
+            ));
+        }
+
+        $flexibleContainerClass = array_reverse(explode('\\', $flexibleContainer))[0];
+        $className = $this->getClassName($input, [$flexibleContainerClass]);
+
         $this
             ->checkOverwrite($input)
             ->outputFileCreation($output)
@@ -39,11 +52,11 @@ class EntityGenerator extends BaseGenerator
                 $this->mergeTemplate(
                     [
                         'namespace' => $this->namespace,
-                        'entity'    => $this->checkClassName(Inflector::studlyCaps($this->relation) ?? ''),
+                        'entity'    => $className,
                         'relation'  => $this->phpDocText($this->relation),
                         'schema'    => $this->phpDocText($this->schema),
-                        'flexible_container' => $this->flexibleContainer,
-                        'flexible_container_class' => array_reverse(explode('\\', (string) $this->flexibleContainer))[0]
+                        'flexible_container' => ltrim($flexibleContainer, '\\'),
+                        'flexible_container_class' => $flexibleContainerClass,
                     ]
                 )
             );
