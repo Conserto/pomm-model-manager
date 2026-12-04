@@ -400,6 +400,7 @@ ROW;
         $this->sendAsPostgresParameter([['a' => 'x', 'b' => null, 'n' => 1], ['a' => 'y', 'n' => 2]], 'pomm_test.text_entity[]', $session);
     }
 
+    /** Another type the converter is registered for is cast to that type, quoted when it mixes upper and lower case. */
     public function testMixedCaseTypeNameIsQuoted(): void
     {
         $session = $this->buildTextEntitySession();
@@ -416,6 +417,99 @@ ROW;
         $text = $session->getQueryManager()->query(sprintf('select (%s)::text as v', $sql))->current()['v'];
         $entity = $converter->fromPg($text, 'pomm_test.TextEntity', $session);
         self::assertSame(['a' => 'x', 'b' => null, 'n' => 3], $entity->fields());
+    }
+
+    /**
+     * A relation written without quotes in mixed case is folded by PostgreSQL: its reported name and the entity class
+     * are cast to it. The relation as written is, as a type name, another type: mixed case, it is quoted.
+     */
+    public function testUnquotedMixedCaseRelation(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $session->getConnection()->executeAnonymousQuery('create type pomm_test.textentity as (a text, b text, n int4)');
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())->setRelation('pomm_test.TextEntity')->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
+        );
+
+        self::assertSame('NULL::pomm_test.TextEntity', $converter->toPg(null, 'pomm_test.textentity', $session));
+        self::assertSame('NULL::pomm_test.TextEntity', $converter->toPg(null, ComplexFixture::class, $session));
+        self::assertSame('NULL::pomm_test."TextEntity"', $converter->toPg(null, 'pomm_test.TextEntity', $session));
+
+        $sql = $converter->toPg(['a' => 'x', 'b' => null, 'n' => 3], 'pomm_test.textentity', $session);
+        $text = $session->getQueryManager()->query(sprintf('select (%s)::text as v', $sql))->current()['v'];
+        self::assertSame(['a' => 'x', 'b' => null, 'n' => 3], $converter->fromPg($text, 'pomm_test.textentity', $session)->fields());
+    }
+
+    /** A relation without schema: a type given with its schema is another name, kept so as not to depend on search_path. */
+    public function testRelationWithoutSchemaKeepsTheQualifiedType(): void
+    {
+        $session = $this->buildTextEntitySession();
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())->setRelation('text_entity')->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
+        );
+
+        self::assertSame('NULL::pomm_test.text_entity', $converter->toPg(null, 'pomm_test.text_entity', $session));
+        self::assertSame('NULL::text_entity', $converter->toPg(null, 'text_entity', $session));
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function quotedRelationProvider(): array
+    {
+        return [
+            'mixed case' => ['pomm_test."TextEntity"', 'pomm_test.TextEntity'],
+            'upper case keyword' => ['pomm_test."ORDER"', 'pomm_test.ORDER'],
+            'dash' => ['pomm_test."text-entity"', 'pomm_test.text-entity'],
+            'reserved schema' => ['"user".text_entity', 'user.text_entity'],
+            'unquoted capitals' => ['Pomm_Test."TextEntity"', 'pomm_test.TextEntity'],
+        ];
+    }
+
+    /**
+     * A field type names a quoted relation without its quotes, as PostgreSQL reports it: a nested entity is cast to the
+     * relation, which is quoted.
+     */
+    #[DataProvider('quotedRelationProvider')]
+    public function testNestedEntityOfAQuotedRelation(string $relation, string $reportedName): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $connection = $session->getConnection();
+        // Only the reserved schema case needs a schema outside pomm_test.
+        $userSchema = str_starts_with($relation, '"user".');
+
+        try {
+            $connection->executeAnonymousQuery(sprintf(
+                '%s create type %s as (a text, b text, n int4); create type pomm_test.parent as (child %2$s)',
+                $userSchema ? 'drop schema if exists "user" cascade; create schema "user";' : '',
+                $relation
+            ));
+            $child = new PgEntity(
+                ComplexFixture::class,
+                (new RowStructure())->setRelation($relation)->addField('a', 'text')->addField('b', 'text')->addField('n', 'int4')
+            );
+            $session
+                ->getPoolerForType('converter')
+                ->getConverterHolder()
+                ->registerConverter('Child', $child, [$relation, $reportedName]);
+            $parent = new PgEntity(
+                ComplexFixture::class,
+                (new RowStructure())->setRelation('pomm_test.parent')->addField('child', $reportedName)
+            );
+
+            self::assertSame(sprintf('NULL::%s', $relation), $child->toPg(null, $reportedName, $session));
+
+            $sql = $parent->toPg(['child' => ['a' => 'x', 'b' => null, 'n' => 3]], 'pomm_test.parent', $session);
+            $text = $session->getQueryManager()->query(sprintf('select (%s)::text as v', $sql))->current()['v'];
+            $entity = $parent->fromPg($text, 'pomm_test.parent', $session);
+
+            self::assertInstanceOf(ComplexFixture::class, $entity['child']);
+            self::assertSame(['a' => 'x', 'b' => null, 'n' => 3], $entity['child']->fields());
+        } finally {
+            if ($userSchema) {
+                $connection->executeAnonymousQuery('drop schema if exists "user" cascade');
+            }
+        }
     }
 
     public function testSingleFieldComposite(): void
@@ -527,6 +621,63 @@ ROW;
         self::assertCount(2, $cn);
         self::assertInstanceOf(ComplexNumber::class, $cn[1][0]);
         self::assertSame(3.0, $cn[1][0]['real']);
+    }
+
+    /** An empty JSON object in an array of entities is an empty entity, as it is for a single one, not an empty array. */
+    public function testFromPgWithJsonEmptyObjectInArray(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())
+                ->setRelation('some_type')
+                ->addField('cn', 'pomm_test.complex_number')
+                ->addField('cns', 'pomm_test.complex_number[]')
+        );
+        $entity = $converter->fromPg('{"cn": {}, "cns": [{}, {"real": 1}, null]}', 'some_type', $session);
+
+        self::assertInstanceOf(ComplexNumber::class, $entity['cn']);
+        self::assertCount(3, $entity['cns']);
+        self::assertInstanceOf(ComplexNumber::class, $entity['cns'][0]);
+        self::assertSame([], $entity['cns'][0]->fields());
+        self::assertInstanceOf(ComplexNumber::class, $entity['cns'][1]);
+        self::assertNull($entity['cns'][2]);
+    }
+
+    /**
+     * A JSON object without the whole primary key is not identified: an empty or partial one is an entity of its own,
+     * a complete one goes through the identity mapper.
+     */
+    public function testFromPgWithJsonPartialObjectOfAKeyedStructure(): void
+    {
+        $session = $this->setUpSession($this->buildSession());
+        $session
+            ->getPoolerForType('converter')
+            ->getConverterHolder()
+            ->registerConverter(
+                'Keyed',
+                new PgEntity(
+                    ComplexNumber::class,
+                    (new RowStructure())->setRelation('pomm_test.keyed')->setPrimaryKey(['id'])->addField('id', 'int4')->addField('n', 'int4')
+                ),
+                ['pomm_test.keyed']
+            );
+        $converter = new PgEntity(
+            ComplexFixture::class,
+            (new RowStructure())->setRelation('some_type')->addField('k', 'pomm_test.keyed')->addField('ks', 'pomm_test.keyed[]')
+        );
+        $entity = $converter->fromPg(
+            '{"k": {}, "ks": [{}, {"n": 1}, {"id": 1, "n": 2}, {"id": 1, "n": 3}]}',
+            'some_type',
+            $session
+        );
+
+        self::assertInstanceOf(ComplexNumber::class, $entity['k']);
+        self::assertSame([], $entity['k']->fields());
+        self::assertSame([], $entity['ks'][0]->fields());
+        self::assertSame(['n' => 1], $entity['ks'][1]->fields());
+        self::assertSame($entity['ks'][2], $entity['ks'][3]);
+        self::assertSame(['id' => 1, 'n' => 3], $entity['ks'][3]->fields());
     }
 
     public function testFromPgWithJsonNumberOutOfRange(): void

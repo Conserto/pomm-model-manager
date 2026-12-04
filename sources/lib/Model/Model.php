@@ -90,7 +90,7 @@ abstract class Model implements ClientInterface
         $converterHolder = $converterPooler->getConverterHolder();
         $relation = $this->getStructure()->getRelation();
         $types = [$relation, $this->flexibleEntityClass];
-        $reportedTypeName = self::reportedTypeName($relation);
+        $reportedTypeName = $this->getStructure()->getReportedTypeName();
 
         // The name PostgreSQL reports for a quoted relation, unless a converter is already registered under it.
         if ($reportedTypeName !== $relation && !$converterHolder->hasType($reportedTypeName)) {
@@ -102,29 +102,6 @@ abstract class Model implements ClientInterface
             new PgEntity($this->flexibleEntityClass, $this->getStructure()),
             $types
         );
-    }
-
-    /**
-     * The type name PostgreSQL reports for a relation written as SQL: the quotes of a quoted name part removed
-     * (public."Order" gives public.Order), as field types and Foundation's converters name it. A relation that is not a
-     * plain (schema.)name, such as an inline "(values ...)", is returned unchanged.
-     */
-    private static function reportedTypeName(string $relation): string
-    {
-        $part = '(?:"(?:[^"]|"")+"|[a-zA-Z_\x80-\xff][a-zA-Z0-9_$\x80-\xff]*)';
-
-        if (preg_match('/^' . $part . '(?:\.' . $part . ')?\z/', $relation) !== 1) {
-            return $relation;
-        }
-
-        preg_match_all('/' . $part . '/', $relation, $matches);
-
-        return implode('.', array_map(
-            static fn (string $name): string => str_starts_with($name, '"')
-                ? str_replace('""', '"', substr($name, 1, -1))
-                : $name,
-            $matches[0]
-        ));
     }
 
     /** @see ClientInterface */

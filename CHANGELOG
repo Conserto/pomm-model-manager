@@ -5,7 +5,7 @@
  * BC BREAK - PgEntity reads composite literals as PostgreSQL writes them: backslashes are kept, an empty field is NULL. See UPGRADE-5.0.md
  * BC BREAK - PgEntity raises a ConverterException on a wrong field count, or on a text that is neither a composite literal nor a JSON object. See UPGRADE-5.0.md
  * BC BREAK - PgEntity writes the structure's fields in the structure's order: an entity's missing field is NULL and its fields outside the structure are left out; an array must hold every field and no other key, a list one value per field. See UPGRADE-5.0.md
- * BC BREAK - PgEntity quotes mixed case type names in the SQL it writes (row(...)::"MyType", NULL::"MyType"). See UPGRADE-5.0.md
+ * BC BREAK - PgEntity casts a value of its structure's relation to the relation as written there (row(...)::public."my-table", NULL::"user".account), another type to the type name given, quoted when it mixes upper and lower case. See UPGRADE-5.0.md
  * BC BREAK - FlexibleEntity::$hasMethods is private and kept per class; fillHasMethods() is replaced with getHasMethods(). See UPGRADE-5.0.md
  * BC BREAK - Fluent methods (hydrate(), status(), setField(), addField(), insertOne()...) return static: overrides must follow. See UPGRADE-5.0.md
  * BC BREAK - Model::$structure and Model::$flexibleEntityClass are not nullable; Projection, HydrationPlan and CollectionIterator have readonly properties. See UPGRADE-5.0.md
@@ -15,14 +15,15 @@
  * BC BREAK - The alias of updateWhere() must be a plain identifier. See UPGRADE-5.0.md
  * BC BREAK - Generators refuse a relation whose name is not a valid PHP class name. See UPGRADE-5.0.md
  * PHPStan at max level, with generics on Model, CollectionIterator, HydrationPlan, Projection and PgEntity
+ * RowStructure::getReportedTypeName() gives the relation as PostgreSQL names it, without quotes (public."Order" gives public.Order)
  * PgEntity implements Foundation's ArrayValueConverterInterface: in an array of entities, a PHP array is one entity's fields, not a sub-array
  * Fix SQL injection through the channel of ModelLayer::sendNotify()
  * Fix SQL injection through the alias of updateWhere()
  * Fix PHP code injection in generated files through relation, column and primary key names or comments
  * Fix Projection quoting a double quote in a field name with a backslash, which PostgreSQL refused
- * Fix PgEntity reading JSON (json_build_object): nested entities raised a TypeError, array fields and numbers were not converted
+ * Fix PgEntity reading JSON (json_build_object): nested entities raised a TypeError, array fields and numbers were not converted, an object without the whole primary key raised an InvalidArgumentException
  * Fix StructureGenerator writing a relation name needing quotes (my-table, Order, a reserved word) as is, which broke the model's queries
- * The entity converter of a model is also registered under the type name PostgreSQL reports for its relation (public.Order for public."Order")
+ * The entity converter of a model is also registered under the type name PostgreSQL reports for its relation (public.Order for public."Order", myschema.account for MySchema.Account)
  * Fix FlexibleEntity sharing its custom fields (hasXxx() methods) between entity classes: extract() and getIterator() could drop computed fields
  * Fix PgEntity losing backslashes and failing on parentheses or quotes when writing a composite parameter ($*::type)
  * Fix PgEntity doubling backslashes and reading a NULL text field as '' when reading a composite

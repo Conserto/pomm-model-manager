@@ -41,6 +41,9 @@ class PgEntity implements ArrayValueConverterInterface
 {
     protected IdentityMapper $identityMapper;
 
+    /** @var array{string, string}|null The relation and the type name PostgreSQL reports for it. */
+    private ?array $reportedTypeName = null;
+
     /**
      * @param class-string<T> $flexibleEntityClass
      * @param RowStructure $rowStructure
@@ -76,7 +79,12 @@ class PgEntity implements ArrayValueConverterInterface
         }
 
         if (!str_starts_with($data, '(')) {
-            return $this->cacheEntity($this->fromJson($data, $type, $session));
+            $entity = $this->fromJson($data, $type, $session);
+
+            // A JSON object may hold only some fields: without its whole primary key, it is not identified.
+            return array_diff($this->rowStructure->getPrimaryKey(), array_keys($entity->fields())) === []
+                ? $this->cacheEntity($entity)
+                : $entity;
         }
 
         $projection = new Projection(
@@ -178,8 +186,9 @@ class PgEntity implements ArrayValueConverterInterface
             }
 
             // PostgreSQL does not record dimensions in the type: a sub-array of a multidimensional array keeps the type.
+            // A sub-array is never empty (an empty array has no dimension): [] is an element, an empty JSON object.
             return array_map(
-                fn (mixed $element): mixed => is_array($element) && array_is_list($element)
+                fn (mixed $element): mixed => is_array($element) && $element !== [] && array_is_list($element)
                     ? $this->fromJsonValue($element, $type, $session)
                     : $this->fromJsonValue($element, $elementType, $session),
                 $value
@@ -244,6 +253,10 @@ class PgEntity implements ArrayValueConverterInterface
     }
 
     /**
+     * A value of the structure's relation is cast to the relation, which is SQL already quoted where needed: a field
+     * type names it as PostgreSQL reports it, without quotes (public.my-table, user.account), which cannot always be
+     * quoted back. A value of another type the converter is registered for is cast to that type.
+     *
      * @throws ConverterException
      * @throws FoundationException
      * @throws ModelException
@@ -253,14 +266,33 @@ class PgEntity implements ArrayValueConverterInterface
     public function toPg(mixed $data, string $type, Session $session): string
     {
         if ($data === null) {
-            return sprintf("NULL::%s", PgTypeName::quote($type));
+            return sprintf("NULL::%s", $this->castType($type));
         }
 
         return sprintf(
             "row(%s)::%s",
             implode(',', $this->written($this->createHydrationPlan($session)->dry($this->getFields($data)), false)),
-            PgTypeName::quote($type)
+            $this->castType($type)
         );
+    }
+
+    /**
+     * The relation for its own type, named as PostgreSQL reports it or by the entity class; another type, quoted. A
+     * type name is not compared with the relation as written: as a type, public.MyType names public."MyType"
+     * (Foundation quotes mixed case type names), while the relation public.MyType is public.mytype.
+     */
+    private function castType(string $type): string
+    {
+        $relation = $this->rowStructure->getRelation();
+
+        // The reported name is computed once per relation, not for each value written.
+        if ($this->reportedTypeName === null || $this->reportedTypeName[0] !== $relation) {
+            $this->reportedTypeName = [$relation, $this->rowStructure->getReportedTypeName()];
+        }
+
+        return in_array($type, [$this->reportedTypeName[1], $this->flexibleEntityClass], true)
+            ? $relation
+            : PgTypeName::quote($type);
     }
 
     /**
