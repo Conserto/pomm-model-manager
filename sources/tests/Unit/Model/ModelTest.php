@@ -145,9 +145,9 @@ final class ModelTest extends BaseTestCase
     {
         $session = $this->buildSession();
 
-        self::assertModelException(fn() => (new NoStructureNoFlexibleEntityModel())->initialize($session));
-        self::assertModelException(fn() => (new NoFlexibleEntityModel())->initialize($session));
-        self::assertModelException(fn() => (new NoStructureModel())->initialize($session));
+        self::assertModelException(fn() => new NoStructureNoFlexibleEntityModel()->initialize($session));
+        self::assertModelException(fn() => new NoFlexibleEntityModel()->initialize($session));
+        self::assertModelException(fn() => new NoStructureModel()->initialize($session));
     }
 
     public function testQuery(): void
@@ -209,9 +209,9 @@ final class ModelTest extends BaseTestCase
         self::assertSame(2, $model->findByPK(['id' => 2])['id']);
         self::assertNull($model->findByPK(['id' => 5]));
         self::assertSame(FlexibleEntityInterface::STATUS_EXIST, $model->findByPK(['id' => 3])->status());
-        self::assertModelException(fn() => $modelWithoutPk->findByPK(['id' => 1]), "has no primary key.");
+        self::assertModelException(fn(): ?FlexibleEntityInterface => $modelWithoutPk->findByPK(['id' => 1]), "has no primary key.");
         self::assertModelException(
-            fn() => $model->findByPK(['a_varchar' => 'one']),
+            fn(): ?FlexibleEntityInterface => $model->findByPK(['a_varchar' => 'one']),
             "Key 'id' is missing to fully describes the primary key"
         );
         self::assertInstanceOf(WeirdFixture::class, $modelWeird->findByPK(['field_a' => 2, 'field_b' => false]));
@@ -284,7 +284,7 @@ final class ModelTest extends BaseTestCase
         self::assertFalse($entity->get('a_boolean'));
         self::assertSame(FlexibleEntityInterface::STATUS_EXIST, $entity->status());
         self::assertModelException(
-            fn() => $modelWithoutPk->updateOne($entityWithoutPk, ['a_varchar']),
+            fn(): WithoutPKFixtureModel => $modelWithoutPk->updateOne($entityWithoutPk, ['a_varchar']),
             "has no primary key."
         );
 
@@ -310,7 +310,7 @@ final class ModelTest extends BaseTestCase
         self::assertNull($model->updateByPk(['id' => 999999], ['a_varchar' => 'whatever']));
         self::assertSame($updatedEntity, $entity);
         self::assertModelException(
-            fn() => $modelWithoutPk->updateByPk(['id' => 1], ['a_varchar' => 'whatever']),
+            fn(): ?FlexibleEntityInterface => $modelWithoutPk->updateByPk(['id' => 1], ['a_varchar' => 'whatever']),
             "has no primary key."
         );
     }
@@ -385,7 +385,7 @@ final class ModelTest extends BaseTestCase
 
         $converter = new PgEntity(
             SimpleFixture::class,
-            (new RowStructure())->setRelation('some_type')->addField('order', 'pomm_test.Order')
+            new RowStructure()->setRelation('some_type')->addField('order', 'pomm_test.Order')
         );
         $entity = $converter->fromPg('("(7)")', 'some_type', $session);
 
@@ -442,7 +442,7 @@ final class ModelTest extends BaseTestCase
         self::assertSame($model, $model->deleteOne($entity));
         self::assertNull($model->findByPK(['id' => $entity['id']]));
         self::assertSame(FlexibleEntityInterface::STATUS_NONE, $entity->status());
-        self::assertModelException(fn() => $modelWithoutPk->deleteOne($entityWithoutPk), "has no primary key.");
+        self::assertModelException(fn(): WithoutPKFixtureModel => $modelWithoutPk->deleteOne($entityWithoutPk), "has no primary key.");
     }
 
     public function testDeleteByPK(): void
@@ -458,7 +458,7 @@ final class ModelTest extends BaseTestCase
         self::assertNull($model->deleteByPK(['id' => $entity['id']]));
         self::assertSame($deletedEntity, $entity);
         self::assertSame(FlexibleEntityInterface::STATUS_NONE, $entity->status());
-        self::assertModelException(fn() => $modelWithoutPk->deleteByPK(['id' => 1]), "has no primary key.");
+        self::assertModelException(fn(): ?FlexibleEntityInterface => $modelWithoutPk->deleteByPK(['id' => 1]), "has no primary key.");
     }
 
     public function testDeleteWhere(): void

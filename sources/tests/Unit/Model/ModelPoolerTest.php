@@ -33,7 +33,7 @@ final class ModelPoolerTest extends VanillaSessionTestCase
 
     public function testGetPoolerType(): void
     {
-        self::assertSame('model', (new ModelPooler())->getPoolerType());
+        self::assertSame('model', new ModelPooler()->getPoolerType());
     }
 
     public function testGetClient(): void

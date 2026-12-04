@@ -37,10 +37,10 @@ final class FlexibleEntityTest extends TestCase
 
     public function testConstructorWithParameters(): void
     {
-        self::assertSame(['chu' => true, 'pika' => 'whatever'], (new ChuEntity(['pika' => 'whatever']))->fields());
+        self::assertSame(['chu' => true, 'pika' => 'whatever'], new ChuEntity(['pika' => 'whatever'])->fields());
         self::assertSame(
             ['chu' => false, 'pika' => 'whatever'],
-            (new ChuEntity(['pika' => 'whatever', 'chu' => false]))->fields()
+            new ChuEntity(['pika' => 'whatever', 'chu' => false])->fields()
         );
     }
 
@@ -49,7 +49,7 @@ final class FlexibleEntityTest extends TestCase
         $entity = new PikaEntity(['pika' => 'whatever', 'an_array' => [1, 2]]);
         self::assertSame('whatever', $entity->get('pika'));
         self::assertSame([1, 2], $entity->get('an_array'));
-        self::assertModelException(fn() => $entity->get('no_such_key'), 'No such key');
+        self::assertModelException(fn(): mixed => $entity->get('no_such_key'), 'No such key');
 
         PommFlexibleEntity::$strict = false;
         try {
@@ -82,7 +82,7 @@ final class FlexibleEntityTest extends TestCase
         self::assertSame([1], $entity->add('an_array', 1)->get('an_array'));
         self::assertSame(FlexibleEntityInterface::STATUS_MODIFIED, $entity->status());
         self::assertSame([1, 2], $entity->add('an_array', 2)->get('an_array'));
-        self::assertModelException(fn() => $entity->add('pika', 3), 'is not an array');
+        self::assertModelException(fn(): PikaEntity => $entity->add('pika', 3), 'is not an array');
         self::assertSame([1], $entity->add('whatever', 1)->get('whatever'));
     }
 
@@ -111,7 +111,7 @@ final class FlexibleEntityTest extends TestCase
 
     public function testUnderscoreCallSet(): void
     {
-        self::assertSame('a value', (new PikaEntity())->setChu('a value')->get('chu'));
+        self::assertSame('a value', new PikaEntity()->setChu('a value')->get('chu'));
     }
 
     public function testUnderscoreCallAdd(): void
@@ -234,7 +234,7 @@ final class FlexibleEntityTest extends TestCase
         self::assertSame(['pika' => 'wow', 'chu' => 'wow'], $entity->fields());
         self::assertSame('WOW', $entity['pika']);
         self::assertSame('wow', $entity['chu']);
-        self::assertModelException(fn() => $entity['no_such_key'], 'No such key');
+        self::assertModelException(fn(): mixed => $entity['no_such_key'], 'No such key');
         self::assertTrue(isset($entity['chu']));
         self::assertFalse(isset($entity['no_such_key']));
 
@@ -262,10 +262,10 @@ final class FlexibleEntityTest extends TestCase
     public function testCustomFieldsArePerClass(): void
     {
         // The "has" methods are cached per class: the first class read must not hide the custom fields of others.
-        self::assertSame(['chu' => true], (new ChuEntity())->extract());
+        self::assertSame(['chu' => true], new ChuEntity()->extract());
         self::assertSame(
             ['pika' => 'chu', 'pika_hash' => 'cbcefaf71b4677cb8bcc006e0aeaa34a'],
-            (new PikaEntity(['pika' => 'chu']))->extract()
+            new PikaEntity(['pika' => 'chu'])->extract()
         );
     }
 

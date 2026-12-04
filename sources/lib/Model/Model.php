@@ -142,9 +142,7 @@ abstract class Model implements ClientInterface
      */
     protected function query(string $sql, array $values = [], ?Projection $projection = null): CollectionIterator
     {
-        if ($projection === null) {
-            $projection = $this->createProjection();
-        }
+        $projection ??= $this->createProjection();
 
         /** @var PreparedQuery $prepareQuery */
         $prepareQuery = $this->getSession()->getClientUsingPooler('prepared_query', $sql);

@@ -30,7 +30,7 @@ final class ProjectionTest extends TestCase
 
     public function testConstructorEmpty(): void
     {
-        self::assertSame([], (new Projection('whatever'))->getFieldNames());
+        self::assertSame([], new Projection('whatever')->getFieldNames());
     }
 
     public function testConstructorWithParameter(): void
@@ -56,23 +56,23 @@ final class ProjectionTest extends TestCase
         $projection = new Projection('whatever', ['pika' => 'int4']);
         self::assertSame('bool', $projection->setFieldType('pika', 'bool')->getFieldType('pika'));
         self::assertNull($projection->setFieldType('pika', null)->getFieldType('pika'));
-        self::assertFieldDoesNotExist(fn() => $projection->setFieldType('whatever', 'whatever'));
+        self::assertFieldDoesNotExist(fn(): Projection => $projection->setFieldType('whatever', 'whatever'));
     }
 
     public function testUnsetField(): void
     {
         $projection = new Projection('whatever', ['pika' => 'int4']);
         self::assertSame([], $projection->unsetField('pika')->getFieldNames());
-        self::assertFieldDoesNotExist(fn() => $projection->getFieldType('pika'));
-        self::assertFieldDoesNotExist(fn() => $projection->unsetField('pika'));
+        self::assertFieldDoesNotExist(fn(): ?string => $projection->getFieldType('pika'));
+        self::assertFieldDoesNotExist(fn(): Projection => $projection->unsetField('pika'));
     }
 
     public function testUnsetFields(): void
     {
         $projection = new Projection('whatever', ['pika' => 'int4', 'pok' => 'int4']);
         self::assertSame([], $projection->unsetFields(['pika', 'pok'])->getFieldNames());
-        self::assertFieldDoesNotExist(fn() => $projection->getFieldType('pika'));
-        self::assertFieldDoesNotExist(fn() => $projection->unsetField('pok'));
+        self::assertFieldDoesNotExist(fn(): ?string => $projection->getFieldType('pika'));
+        self::assertFieldDoesNotExist(fn(): Projection => $projection->unsetField('pok'));
     }
 
     public function testHasField(): void
@@ -86,7 +86,7 @@ final class ProjectionTest extends TestCase
     {
         $projection = new Projection('whatever', ['pika' => 'int4']);
         self::assertSame('int4', $projection->getFieldType('pika'));
-        self::assertFieldDoesNotExist(fn() => $projection->getFieldType('chu'));
+        self::assertFieldDoesNotExist(fn(): ?string => $projection->getFieldType('chu'));
     }
 
     public function testIsArray(): void
@@ -94,7 +94,7 @@ final class ProjectionTest extends TestCase
         $projection = new Projection('whatever', ['pika' => 'int4']);
         self::assertFalse($projection->isArray('pika'));
         self::assertTrue($projection->setField('chu', '%:chu:%', 'int4[]')->isArray('chu'));
-        self::assertFieldDoesNotExist(fn() => $projection->isArray('whatever'));
+        self::assertFieldDoesNotExist(fn(): bool => $projection->isArray('whatever'));
     }
 
     public function testGetFieldNames(): void
@@ -107,7 +107,7 @@ final class ProjectionTest extends TestCase
 
     public function testGetFieldTypes(): void
     {
-        $projection = (new Projection('whatever', ['pika' => 'int4']))
+        $projection = new Projection('whatever', ['pika' => 'int4'])
             ->setField('chu', 'expression(chu)')
             ->setField('plop', 'plop', 'string')
             ;
@@ -124,13 +124,13 @@ final class ProjectionTest extends TestCase
             'my_table."pika" / 2',
             $projection->setField('chu', '%:pika:% / 2', 'int4')->getFieldWithTableAlias('chu', 'my_table')
         );
-        self::assertFieldDoesNotExist(fn() => $projection->getFieldWithTableAlias('whatever'));
+        self::assertFieldDoesNotExist(fn(): string => $projection->getFieldWithTableAlias('whatever'));
     }
 
     /** PostgreSQL reads a double quote inside a quoted identifier written twice, not after a backslash. */
     public function testIdentifiersAreQuotedAsPostgresqlReadsThem(): void
     {
-        $projection = (new Projection('whatever'))
+        $projection = new Projection('whatever')
             ->setField('a"b\\c', "'v'", 'text')
             ->setField('d', '%:e"f:% + 1', 'int4');
 
@@ -143,7 +143,7 @@ final class ProjectionTest extends TestCase
     /** The table alias is a SQL prefix written as is: it can be an expression, to read the fields of a composite. */
     public function testTableAliasCanBeAnExpression(): void
     {
-        $projection = (new Projection('whatever'))->setField('pika', '%:pika:%', 'int4');
+        $projection = new Projection('whatever')->setField('pika', '%:pika:%', 'int4');
 
         self::assertSame('(result)."pika" as "pika"', $projection->formatFieldsWithFieldAlias('(result)'));
     }

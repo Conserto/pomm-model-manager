@@ -61,7 +61,7 @@ SQL);
         $filename = $this->directory . '/WeirdStructure.php';
         $namespace = 'PommProject\ModelManager\Tests\Generated' . bin2hex(random_bytes(4));
 
-        (new StructureGenerator($this->buildSession(), 'pomm_test', "we'ird", $filename, $namespace))
+        new StructureGenerator($this->buildSession(), 'pomm_test', "we'ird", $filename, $namespace)
             ->generate(new ParameterHolder(['class_name' => 'WeirdStructure']));
 
         exec(sprintf('%s -l %s 2>&1', escapeshellarg(PHP_BINARY), escapeshellarg($filename)), $lint, $status);
@@ -92,7 +92,7 @@ SQL);
         foreach (['my-table' => 'pomm_test."my-table"', 'Order' => 'pomm_test."Order"', 'plain_name' => 'pomm_test.plain_name'] as $relation => $sql) {
             $class = 'S' . bin2hex(random_bytes(4));
             $filename = sprintf('%s/%s.php', $this->directory, $class);
-            (new StructureGenerator($session, 'pomm_test', $relation, $filename, $namespace))
+            new StructureGenerator($session, 'pomm_test', $relation, $filename, $namespace)
                 ->generate(new ParameterHolder(['class_name' => $class]));
             require $filename;
 
@@ -117,7 +117,7 @@ SQL);
     {
         $this->expectException(GeneratorException::class);
         $this->expectExceptionMessage(sprintf("'%s' is not a valid PHP class name", $className));
-        (new EntityGenerator($this->buildSession(), 'pomm_test', $relation, $this->directory . '/E.php', 'App', 'App\Container'))
+        new EntityGenerator($this->buildSession(), 'pomm_test', $relation, $this->directory . '/E.php', 'App', 'App\Container')
             ->generate(new ParameterHolder());
     }
 
@@ -133,7 +133,7 @@ SQL);
     {
         $this->expectException(GeneratorException::class);
         $this->expectExceptionMessage(sprintf("'%s' is not a valid PHP class name", $className));
-        (new StructureGenerator($this->buildSession(), 'pomm_test', "we'ird", $this->directory . '/S.php', 'App'))
+        new StructureGenerator($this->buildSession(), 'pomm_test', "we'ird", $this->directory . '/S.php', 'App')
             ->generate(new ParameterHolder(['class_name' => $className]));
     }
 
@@ -145,7 +145,7 @@ SQL);
 
         try {
             $filename = $this->directory . '/Account.php';
-            (new StructureGenerator($session, 'user', 'account', $filename, 'App'))->generate(new ParameterHolder());
+            new StructureGenerator($session, 'user', 'account', $filename, 'App')->generate(new ParameterHolder());
 
             self::assertStringContainsString("->setRelation('\"user\".account')", (string) file_get_contents($filename));
             $session->getConnection()->executeAnonymousQuery('select count(*) from "user".account');
@@ -181,7 +181,7 @@ SQL);
         $session->getConnection()->executeAnonymousQuery('create table pomm_test.empty_table ()');
         $filename = $this->directory . '/EmptyTable.php';
 
-        (new StructureGenerator($session, 'pomm_test', 'empty_table', $filename, 'App'))->generate(new ParameterHolder());
+        new StructureGenerator($session, 'pomm_test', 'empty_table', $filename, 'App')->generate(new ParameterHolder());
 
         self::assertStringContainsString("->setRelation('pomm_test.empty_table')", (string) file_get_contents($filename));
     }

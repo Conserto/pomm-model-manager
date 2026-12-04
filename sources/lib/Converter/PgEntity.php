@@ -153,7 +153,7 @@ class PgEntity implements ArrayValueConverterInterface
                 : $value;
         }
 
-        return (new $this->flexibleEntityClass())->hydrate($fields);
+        return new $this->flexibleEntityClass()->hydrate($fields);
     }
 
     /**

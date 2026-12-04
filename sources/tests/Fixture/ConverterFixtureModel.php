@@ -85,7 +85,7 @@ class ConverterFixtureModel extends Model
         return $this;
     }
 
-    public function findOneWithLinkedFixture()
+    public function findOneWithLinkedFixture(): mixed
     {
         $sql = <<<SQL
             SELECT :projection

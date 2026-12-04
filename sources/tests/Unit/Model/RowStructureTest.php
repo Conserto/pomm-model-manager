@@ -71,7 +71,7 @@ final class RowStructureTest extends TestCase
 
     public function testGetRelation(): void
     {
-        self::assertSame('pika', (new GoodStructure())->getRelation());
+        self::assertSame('pika', new GoodStructure()->getRelation());
     }
 
     /** @return array<string, array{string, string}> */
@@ -91,13 +91,13 @@ final class RowStructureTest extends TestCase
     #[DataProvider('reportedTypeNameProvider')]
     public function testGetReportedTypeName(string $relation, string $reported): void
     {
-        self::assertSame($reported, (new PommRowStructure())->setRelation($relation)->getReportedTypeName());
+        self::assertSame($reported, new PommRowStructure()->setRelation($relation)->getReportedTypeName());
     }
 
     public function testGetPrimaryKey(): void
     {
-        self::assertSame([], (new GoodStructure())->getPrimaryKey());
-        self::assertSame(['chu'], (new ChuStructure())->getPrimaryKey());
+        self::assertSame([], new GoodStructure()->getPrimaryKey());
+        self::assertSame(['chu'], new ChuStructure()->getPrimaryKey());
     }
 
     public function testArrayAccess(): void

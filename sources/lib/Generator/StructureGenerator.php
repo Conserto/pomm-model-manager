@@ -39,13 +39,11 @@ class StructureGenerator extends BaseGenerator
         $primaryKey        = $this->getPrimaryKey($tableOid);
         $tableComment      = $this->getTableComment($tableOid);
 
-        if (null === $tableComment) {
-            $tableComment = <<<TEXT
+        $tableComment ??= <<<TEXT
 
 Class and fields comments are inspected from table and fields comments.Just add comments in your database and they will appear here.
 @see http://www.postgresql.org/docs/9.0/static/sql-comment.html
 TEXT;
-        }
 
         /** @var string $className */
         $className = $input->getParameter('class_name', Inflector::studlyCaps($this->relation));
