@@ -13,9 +13,9 @@
         "conserto/pomm-foundation": "^5.0"
     },
     "require-dev": {
-        "phpstan/phpstan": "^2.0",
-        "phpunit/phpunit": "^11.5",
-        "rector/rector": "^2.0"
+        "phpstan/phpstan": "^2.3",
+        "phpunit/phpunit": "^13.4",
+        "rector/rector": "^2.9"
     },
     "suggest": {
         "pomm-project/cli": "dev-main"

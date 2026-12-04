@@ -22,7 +22,7 @@ ModelManager 5.0 runs on Foundation 5.0. Read the sections that match what your 
 
 ## 2. Test base classes
 
-atoum is replaced with PHPUnit 11.5, as in Foundation:
+atoum is replaced with PHPUnit 13, as in Foundation:
 
 | Removed (4.x) | Replacement (5.0) |
 |---|---|
