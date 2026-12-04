@@ -10,6 +10,7 @@
 namespace PommProject\ModelManager\Tests\Unit\Model;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use PommProject\ModelManager\Exception\ModelException;
 use PommProject\ModelManager\Model\RowStructure as PommRowStructure;
@@ -71,6 +72,26 @@ final class RowStructureTest extends TestCase
     public function testGetRelation(): void
     {
         self::assertSame('pika', (new GoodStructure())->getRelation());
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function reportedTypeNameProvider(): array
+    {
+        return [
+            'plain' => ['public.account', 'public.account'],
+            'without schema' => ['account', 'account'],
+            'quoted parts' => ['"user"."My-Table"', 'user.My-Table'],
+            'doubled quote' => ['public."a""b"', 'public.a"b'],
+            'unquoted capitals' => ['MySchema."Order"', 'myschema.Order'],
+            'unquoted mixed case' => ['public.MyTable', 'public.mytable'],
+            'inline relation' => ['(values (1)) as t (a)', '(values (1)) as t (a)'],
+        ];
+    }
+
+    #[DataProvider('reportedTypeNameProvider')]
+    public function testGetReportedTypeName(string $relation, string $reported): void
+    {
+        self::assertSame($reported, (new PommRowStructure())->setRelation($relation)->getReportedTypeName());
     }
 
     public function testGetPrimaryKey(): void

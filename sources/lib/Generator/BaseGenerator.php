@@ -111,6 +111,58 @@ abstract class BaseGenerator
     }
 
     /**
+     * A PHP single quoted string literal holding the given value. Names read from the database go through it, so that
+     * a quote or a backslash in them cannot end the string in the generated code.
+     */
+    protected function phpString(string $value): string
+    {
+        return sprintf("'%s'", addcslashes($value, "'\\"));
+    }
+
+    /**
+     * The given text, made safe for a PHPDoc block: a '*' followed by '/' would end the comment in the generated code.
+     */
+    protected function phpDocText(string $text): string
+    {
+        return str_replace('*/', '*\\/', $text);
+    }
+
+    /**
+     * Check that a class name derived from a relation name is a valid PHP class name, which the generated code
+     * declares and uses as is: the right characters, and not a word PHP reserves.
+     *
+     * @throws GeneratorException
+     */
+    protected function checkClassName(string $className): string
+    {
+        // Words PHP refuses as a class name (keywords, magic constants, and reserved type names).
+        $reserved = [
+            '__class__', '__dir__', '__file__', '__function__', '__halt_compiler', '__line__', '__method__',
+            '__namespace__', '__property__', '__trait__', 'abstract', 'and', 'array', 'as', 'bool', 'break', 'callable', 'case', 'catch', 'class', 'clone', 'const',
+            'continue', 'declare', 'default', 'die', 'do', 'echo', 'else', 'elseif', 'empty', 'enddeclare', 'endfor',
+            'endforeach', 'endif', 'endswitch', 'endwhile', 'eval', 'exit', 'extends', 'false', 'final', 'finally',
+            'float', 'fn', 'for', 'foreach', 'function', 'global', 'goto', 'if', 'implements', 'include',
+            'include_once', 'instanceof', 'insteadof', 'int', 'interface', 'isset', 'iterable', 'list', 'match',
+            'mixed', 'namespace', 'never', 'new', 'null', 'object', 'or', 'parent', 'print', 'private', 'protected',
+            'public', 'readonly', 'require', 'require_once', 'return', 'self', 'static', 'string', 'switch', 'throw',
+            'trait', 'true', 'try', 'unset', 'use', 'var', 'void', 'while', 'xor', 'yield',
+        ];
+
+        if (preg_match('/^[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*\z/', $className) !== 1
+            || in_array(strtolower($className), $reserved, true)
+        ) {
+            throw new GeneratorException(sprintf(
+                "'%s' is not a valid PHP class name (relation '%s.%s').",
+                $className,
+                $this->schema,
+                $this->relation
+            ));
+        }
+
+        return $className;
+    }
+
+    /**
      * Write the generated content to a file.
      *
      * @throws GeneratorException

@@ -39,9 +39,9 @@ class EntityGenerator extends BaseGenerator
                 $this->mergeTemplate(
                     [
                         'namespace' => $this->namespace,
-                        'entity'    => Inflector::studlyCaps($this->relation),
-                        'relation'  => $this->relation,
-                        'schema'    => $this->schema,
+                        'entity'    => $this->checkClassName(Inflector::studlyCaps($this->relation) ?? ''),
+                        'relation'  => $this->phpDocText($this->relation),
+                        'schema'    => $this->phpDocText($this->schema),
                         'flexible_container' => $this->flexibleContainer,
                         'flexible_container_class' => array_reverse(explode('\\', (string) $this->flexibleContainer))[0]
                     ]

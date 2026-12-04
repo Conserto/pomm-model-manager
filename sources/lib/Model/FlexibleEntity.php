@@ -129,9 +129,13 @@ abstract class FlexibleEntity extends FlexibleContainer implements \ArrayAccess
      *
      * @throws  ModelException if method does not exist.
      */
-    public function __call(mixed $method, mixed $arguments): mixed
+    public function __call(string $method, array $arguments): mixed
     {
         [$operation, $attribute] = $this->extractMethodName($method);
+
+        if (in_array($operation, ['set', 'add'], true) && !array_key_exists(0, $arguments)) {
+            throw new ModelException(sprintf('Missing value for method "%s:%s()"', static::class, $method));
+        }
 
         return match ($operation) {
             'set' => $this->set($attribute, $arguments[0]),

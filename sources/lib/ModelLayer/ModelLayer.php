@@ -270,7 +270,12 @@ EOMSG
      */
     protected function sendNotify(string $channel, string $data = ''): ModelLayer
     {
-        return $this->sendParameter('notify %s, %s', $channel, $this->escapeLiteral($data));
+        // Escaped as the Observer escapes it in its LISTEN: same channel, whatever its case.
+        return $this->sendParameter(
+            'notify %s, %s',
+            $this->escapeIdentifier($channel),
+            $this->escapeLiteral($data)
+        );
     }
 
     /**

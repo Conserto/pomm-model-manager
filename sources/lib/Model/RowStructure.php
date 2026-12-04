@@ -120,6 +120,30 @@ class RowStructure implements \ArrayAccess
     }
 
     /**
+     * The type name PostgreSQL reports for the relation written as SQL, as field types and Foundation's converters
+     * name it: a quoted name part loses its quotes (public."Order" gives public.Order), an unquoted one is folded to
+     * lower case as PostgreSQL reads it in UTF-8, ASCII letters only (MySchema.Account gives myschema.account). A
+     * relation that is not a plain (schema.)name, such as an inline "(values ...)", is returned unchanged.
+     */
+    public function getReportedTypeName(): string
+    {
+        $part = '(?:"(?:[^"]|"")+"|[a-zA-Z_\x80-\xff][a-zA-Z0-9_$\x80-\xff]*)';
+
+        if (preg_match('/^' . $part . '(?:\.' . $part . ')?\z/', $this->relation) !== 1) {
+            return $this->relation;
+        }
+
+        preg_match_all('/' . $part . '/', $this->relation, $matches);
+
+        return implode('.', array_map(
+            static fn (string $name): string => str_starts_with($name, '"')
+                ? str_replace('""', '"', substr($name, 1, -1))
+                : strtolower($name),
+            $matches[0]
+        ));
+    }
+
+    /**
      * Return the primary key definition.
      * @return string[]
      */

@@ -7,6 +7,7 @@ ModelManager 5.0 runs on Foundation 5.0. Read the sections that match what your 
 - `PgEntity`, the converter of rows and composite types, reads and writes them as PostgreSQL does (section 3).
 - Subclasses of `FlexibleEntity` that used `$hasMethods` or `fillHasMethods()` must be updated (section 4).
 - Classes extending ModelManager's classes, implementing `FlexibleEntityInterface` or analysed with PHPStan may need changes: return types, properties and generics are stricter (section 5).
+- Notification channels, the alias of `updateWhere()` and generated code are escaped or checked (section 6), and some behaviours are worth knowing when values come from users (section 7).
 
 ## 1. Foundation 5.0
 
@@ -54,6 +55,11 @@ Reading (`fromPg()`):
 - A field holding a backslash is read as stored: it used to be doubled. A NULL text field is read `null`: it used to be read `''`.
 - A text with another number of fields than the structure raises a `ConverterException`. It used to give wrong values or an undefined index.
 - A text that does not start with `(` is read as a JSON object keyed by field name (the result of `json_build_object()` or `to_json()`), as before. A row with a single numeric field, such as `(1)`, used to be taken for JSON and failed. A text that is neither a composite literal nor a JSON object, or a JSON object with a numeric key, raises a `ConverterException`.
+- A JSON object is converted field by field according to the structure, as a composite literal is. Booleans and `json` / `jsonb` fields are kept as JSON gives them, as before. What changes:
+  - a field holding another entity (a nested row or composite type) is converted into that entity: it raised a `TypeError`;
+  - an array field is converted element by element (an array of dates gives `DateTime` objects, an array of rows gives entities): it was kept as JSON gives it, with strings and arrays. An array field that is not a JSON array, or whose element type has no converter (an enum without converter), is still kept as JSON gives it;
+  - a number is given by JSON decoding as a PHP integer or float, as before, then goes to its field's converter: cast the field to text in SQL to keep more digits than a float holds. A number out of float's range raises a `ConverterException`.
+- A JSON object that does not hold the whole primary key (`json_build_object()` with some fields only, `{}`) gives an entity that the identity mapper does not track, with no status, as an entity of a structure without primary key (an object holding the whole primary key, even with some fields only, is merged into the entity already tracked): it used to raise an `InvalidArgumentException`.
 - An empty text is still read `null`.
 
 Writing:
@@ -62,7 +68,7 @@ Writing:
 - The fields are written in the order of the structure, whatever the order of the entity's fields: a field missing from the entity is written NULL, and a field outside the structure (a computed field, for instance) is left out. Values used to be written in the entity's order, so they could land in the wrong column, and an extra field made PostgreSQL reject the row. `PgEntity::getFields()`, which subclasses may override, returns the fields in this order.
 - An array given instead of an entity is read by key, in any order, and must hold every field of the structure (`null` for a NULL one) and no other key, or a `ConverterException` is raised before the query is sent. Its values used to be written in the array's order whatever the keys: `['imaginary' => 2.0, 'real' => 1.5]` swapped the two fields, and a misspelt key (`'reel'` for `'real'`) went unnoticed. An array missing a field or holding an extra one was refused by PostgreSQL. A list (`[1.5, 2.0]`) still gives the fields in the structure's order; it must hold one value per field, and its values are now converted with the fields' types.
 - `FlexibleEntity::extract()` adds the computed fields (`hasXxx()` methods) and turns nested entities into arrays: an array built from it holds keys outside the structure, and is refused when it is written as a composite value. Pass the entity itself, or keep only the structure's fields.
-- `toPg()` quotes the type name when it mixes upper and lower case (`row(…)::"MyType"`, `NULL::"MyType"`), as Foundation's converters do (Foundation section 14).
+- `toPg()` casts a value of the structure's relation, whose type is named as PostgreSQL reports it (`RowStructure::getReportedTypeName()`) or by the entity class, to the relation as written (`row(…)::public."my-table"`, `NULL::"user".account`). A field type names a quoted relation without its quotes (`public.my-table`, `user.account`, `public.ORDER`), and such a name cannot always be quoted back: the cast was invalid SQL, or named another type (`public.order`). The relation must be valid SQL, as the model's queries already require (see "Generated code" in section 6), with its schema, since field types carry theirs: a relation written without quotes is folded to lower case, in the cast as in the queries. A structure generated by 4.x for a mixed case name (`public.MyType` for `public."MyType"`) should be regenerated: its queries fail, while its values keep the former cast to the type name, quoted. A value of another type the converter is registered for is cast to that type, quoted when it mixes upper and lower case (`row(…)::"MyType"`), as Foundation's converters do (Foundation section 14). An array of entities is still cast by Foundation's `PgArray`, which only quotes a mixed case name: for a name with another character, a reserved word or all in upper case, the array cast is invalid (`::public.my-table[]`, `::user.account[]`) or names another type (`::public.ORDER[]` reads `public.order[]`).
 
 Code that worked around the former reading (unescaping backslashes, turning `''` back into `null`) must drop the workaround.
 
@@ -126,7 +132,7 @@ Their array access (`$entity['name']`, `$structure['name']`) is keyed by field n
 
 They used to pass the key on, and PHP converted it or failed further on. `FlexibleEntity::has()` and `offsetExists()` return a `bool` even when a custom `hasXxx()` method returns another value.
 
-`FlexibleContainer::__call()` raises a `ModelException` for `setXxx()` called without a value. It used to store `null` with a PHP warning. `FlexibleEntity`, which has its own `__call()`, is not concerned yet.
+`setXxx()` called without a value raises a `ModelException`, on a `FlexibleEntity` as on a `FlexibleContainer`, and so does `addXxx()` on a `FlexibleEntity` (a `FlexibleContainer` has no `addXxx()`). They used to store `null` with a PHP warning, and an `updateOne()` then wrote NULL. `FlexibleEntity::__call()` declares `string $method, array $arguments`, as `FlexibleContainer::__call()`.
 
 ### Other changes
 
@@ -139,4 +145,39 @@ They used to pass the key on, and PHP converted it or failed further on. `Flexib
 
 - `CollectionIterator`, `HydrationPlan` and `Projection` are covariant: a `CollectionIterator<User>` is a `CollectionIterator<FlexibleEntityInterface>`.
 - `Projection`'s type defaults to `FlexibleEntityInterface`, so `Projection` without a type is accepted. The other classes need one where your code declares them (`Model<User>`, `CollectionIterator<User>`), or PHPStan reports `missingType.generics` at level 6 and above.
+
+## 6. Escaped names
+
+### `ModelLayer::sendNotify()` escapes the channel
+
+The channel was written as is in `NOTIFY`, so a channel built from user data could run any SQL statement. It is now escaped as an identifier, as Foundation's `Observer` does in its `LISTEN`:
+
+- A lower case channel (`sendNotify('orders')`) is sent as before.
+- A channel with upper case letters keeps them: `sendNotify('Orders')` notifies `Orders`, which `$session->getObserver('Orders')` receives (it never did). A listener written by hand as `LISTEN Orders`, which PostgreSQL folds to `orders`, no longer receives it: write `LISTEN "Orders"`, or use a lower case channel.
+
+### The alias of `updateWhere()` must be a plain identifier
+
+`updateWhere()` writes `$alias` after `AS` and before the fields it returns. It was written as is, so an alias built from user data could change the query. It must now be a plain SQL identifier (a letter or `_`, then letters, digits, `_` or `$`), or an `InvalidArgumentException` is raised before any query is sent. A quoted alias (`'"MyAlias"'`) and an empty alias (`''`, which wrote invalid SQL) are refused: use a plain one, or `null` for none.
+
+### Projection field names are quoted as PostgreSQL reads them
+
+A field name holding a double quote (`a"b`), as an alias in `formatFieldsWithFieldAlias()` or in a `%:name:%` token, is written `"a""b"`. It was written `"a\"b"`, which PostgreSQL rejected, and a backslash was doubled. Plain names are written as before. Reading back a result column whose name holds a double quote still depends on Foundation.
+
+### Generated code
+
+The structure, model and entity generators write names and comments read from the database into PHP code. A quote or a backslash in a relation, column or primary key name, or `*/` in a table or column comment, could change the generated code. Names are now written as escaped PHP strings, and `*/` in comments as `*\/`.
+
+A relation whose name does not give a valid PHP class name (`we'ird`, `my-table`, or a word PHP reserves such as `list`) raises a `GeneratorException` instead of generating invalid code. For a structure, give the class name with the `class_name` parameter.
+
+The structure generator writes the relation as SQL the queries can use: a schema or relation name that needs quotes is quoted, as PostgreSQL's `quote_ident()` does it (`public."my-table"`, `public."Order"`, `"user".account`). It was written as is, and the model's queries failed on it. The model registers its entity converter under this relation and under the name PostgreSQL reports (`public.Order`), which other structures use as a field type.
+
+## 7. Values coming from users
+
+These behaviours are unchanged. They are listed here because they matter when a value comes from a request:
+
+- The table alias given to `Projection::formatFields()`, `formatFieldsWithFieldAlias()`, `getFieldsWithTableAlias()` and `getFieldWithTableAlias()` is a SQL prefix written as is: it can be an alias, a qualified name or an expression such as `(result)`. Never build it from a user value.
+- A condition given as a string to `findWhere()`, `countWhere()`, `existWhere()` or `deleteWhere()`, and the `$suffix` of `findAll()`, `findWhere()` and `paginateFindWhere()`, are SQL written as is. Put user values in the parameters (`$*` with the `$values` argument, or a `Where` built with them), never in the string.
+- An empty condition matches every row: `deleteWhere(new Where())`, `deleteWhere('')` or `updateWhere(new Where(), …)` delete or update the whole table. Check that a condition built from user filters is not empty before such a call.
+- `createAndSave()`, `createEntity()` and `hydrate()` take every field of the structure found in the array they are given: passing a request's data as is lets the user set any column (an `is_admin` flag, an owner id). Pass only the fields the user may set.
+- Array access on an entity calls `get<Name>()` and `has<Name>()` for the given key: do not use a key from a request without checking it.
 

@@ -103,10 +103,12 @@ trait WriteQueries
     }
 
     /**
-     * Update records according to where condition and fetch them with their new values.
+     * Update records according to where condition and fetch them with their new values. The alias, written after
+     * "AS" and before the projection's fields, must be a plain SQL identifier.
      *
      * @return CollectionIterator<T>
      * @throws ModelException|SqlException
+     * @throws \InvalidArgumentException when the alias is not a plain SQL identifier
      */
     public function updateWhere(Where $where, array $updates, ?string $alias = null): CollectionIterator
     {
@@ -121,10 +123,16 @@ trait WriteQueries
             );
         }
 
+        if ($alias !== null && preg_match('/^[a-zA-Z_\x80-\xff][a-zA-Z0-9_$\x80-\xff]*\z/', $alias) !== 1) {
+            throw new \InvalidArgumentException(
+                sprintf("Alias '%s' is not a plain SQL identifier (letters, digits, '_' and '$').", $alias)
+            );
+        }
+
         $sql = strtr(
             "update :relation set :update where :condition returning :projection",
             [
-                ':relation' => $this->getStructure()->getRelation() . ($alias ? ' AS ' . $alias : ''),
+                ':relation' => $this->getStructure()->getRelation() . ($alias !== null ? ' AS ' . $alias : ''),
                 ':update' => implode(', ', $updateStrings),
                 ':condition' => (string)$where,
                 ':projection' => $this->createProjection()->formatFieldsWithFieldAlias($alias),

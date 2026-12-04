@@ -176,9 +176,7 @@ class Projection implements \IteratorAggregate, \Stringable
      */
     public function getFieldWithTableAlias(string $name, ?string $tableAlias = null): string
     {
-        $replace = $tableAlias === null ? '' : sprintf("%s.", $tableAlias);
-
-        return $this->replaceToken($this->checkFieldExist($name)->fields[$name], $replace);
+        return $this->replaceToken($this->checkFieldExist($name)->fields[$name], self::aliasPrefix($tableAlias));
     }
 
     /**
@@ -189,7 +187,7 @@ class Projection implements \IteratorAggregate, \Stringable
     public function getFieldsWithTableAlias(?string $tableAlias = null): array
     {
         $vals = [];
-        $replace = $tableAlias === null ? '' : sprintf("%s.", $tableAlias);
+        $replace = self::aliasPrefix($tableAlias);
 
         foreach ($this->fields as $name => $definition) {
             $vals[$name] = $this->replaceToken($this->fields[$name], $replace);
@@ -213,9 +211,9 @@ class Projection implements \IteratorAggregate, \Stringable
             ', ',
             array_map(
                 fn($fieldAlias, $fieldDefinition): string => sprintf(
-                    '%s as "%s"',
+                    '%s as %s',
                     $fieldDefinition,
-                    addcslashes((string) $fieldAlias, '"\\')
+                    self::quoteIdentifier((string) $fieldAlias)
                 ),
                 array_keys($fields),
                 $fields
@@ -258,6 +256,21 @@ class Projection implements \IteratorAggregate, \Stringable
     }
 
     /**
+     * The prefix written before the fields for a table alias: the alias is SQL written as is (an alias, a qualified
+     * name or an expression such as "(result)"), never a value coming from a user.
+     */
+    private static function aliasPrefix(?string $tableAlias): string
+    {
+        return $tableAlias === null ? '' : $tableAlias . '.';
+    }
+
+    /** A quoted SQL identifier: double quotes around it, and each double quote inside doubled, as PostgreSQL reads it. */
+    private static function quoteIdentifier(string $name): string
+    {
+        return sprintf('"%s"', str_replace('"', '""', $name));
+    }
+
+    /**
      * Replace placeholders with their quoted names.
      *
      * @param string $string field definition
@@ -268,7 +281,7 @@ class Projection implements \IteratorAggregate, \Stringable
     {
         $result = preg_replace_callback(
             '/%:(\w.*):%/U',
-            fn(array $matches): string => sprintf('%s"%s"', $prefix, addcslashes((string) $matches[1], '"\\')),
+            fn(array $matches): string => $prefix . self::quoteIdentifier($matches[1]),
             $string
         );
 

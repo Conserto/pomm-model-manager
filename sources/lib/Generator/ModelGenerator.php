@@ -62,11 +62,11 @@ class ModelGenerator extends BaseGenerator
                 $this->filename,
                 $this->mergeTemplate(
                     [
-                        'entity'        => Inflector::studlyCaps($this->relation),
+                        'entity'        => $this->checkClassName(Inflector::studlyCaps($this->relation) ?? ''),
                         'namespace'     => trim($this->namespace, '\\'),
                         'trait'         => $relationType === 'table' ? 'WriteQueries' : 'ReadQueries',
                         'relation_type' => $relationType,
-                        'relation'      => $this->relation
+                        'relation'      => $this->phpDocText($this->relation),
                     ]
                 )
             );

@@ -14,6 +14,7 @@ use PommProject\Foundation\Where;
 use PommProject\ModelManager\Exception\ModelException;
 use PommProject\ModelManager\Model\CollectionIterator;
 use PommProject\ModelManager\Model\Model;
+use PommProject\ModelManager\Model\Projection;
 
 class SimpleFixtureModel extends Model
 {
@@ -27,22 +28,24 @@ class SimpleFixtureModel extends Model
      * @throws FoundationException
      * @throws ModelException
      */
-    public function doSimpleQuery(?Where $where = null): CollectionIterator
+    public function doSimpleQuery(?Where $where = null, ?Projection $projection = null): CollectionIterator
     {
         if ($where === null) {
             $where = new Where();
         }
 
+        $projection ??= $this->createProjection();
+
         $sql = strtr(
             "select :fields from :relation where :condition",
             [
-                ':fields'    => $this->createProjection()->formatFieldsWithFieldAlias(),
+                ':fields'    => $projection->formatFieldsWithFieldAlias(),
                 ':relation'  => $this->getStructure()->getRelation(),
                 ':condition' => (string) $where,
             ]
         );
 
-        return $this->query($sql, $where->getValues());
+        return $this->query($sql, $where->getValues(), $projection);
     }
 
     /**

@@ -49,6 +49,7 @@ TEXT;
 
         /** @var string $className */
         $className = $input->getParameter('class_name', Inflector::studlyCaps($this->relation));
+        $className = $this->checkClassName(is_string($className) ? $className : '');
 
         $this
             ->outputFileCreation($output)
@@ -58,14 +59,9 @@ TEXT;
                     [
                         'namespace'      => $this->namespace,
                         'class_name'     => $className,
-                        'relation'       => sprintf("%s.%s", $this->schema, $this->relation),
-                        'primary_key'    => implode(
-                            ', ',
-                            array_map(
-                                fn(string $val): string => sprintf("'%s'", $val),
-                                $primaryKey
-                            )
-                        ),
+                        'relation'       => $this->phpString($this->sqlRelation()),
+                        'relation_doc'   => $this->phpDocText(sprintf("%s.%s", $this->schema, $this->relation)),
+                        'primary_key'    => implode(', ', array_map($this->phpString(...), $primaryKey)),
                         'add_fields'     => $this->formatAddFields($fieldInformation),
                         'table_comment'  => $this->createPhpDocBlockFromText($tableComment),
                         'fields_comment' => $this->formatFieldsComment($fieldInformation),
@@ -74,6 +70,30 @@ TEXT;
             );
 
         return $output;
+    }
+
+    /**
+     * The relation as SQL, written in the queries as is: PostgreSQL's quote_ident() quotes a name part when it needs it
+     * (my-table, Order, a reserved word such as user), as PostgreSQL reads it.
+     *
+     * @throws FoundationException|GeneratorException
+     */
+    protected function sqlRelation(): string
+    {
+        $row = $this
+            ->getSession()
+            ->getQueryManager()
+            ->query('select quote_ident($*::text) as schema, quote_ident($*::text) as relation', [$this->schema, $this->relation])
+            ->current();
+
+        $schema = $row['schema'] ?? null;
+        $relation = $row['relation'] ?? null;
+
+        if (!is_string($schema) || !is_string($relation)) {
+            throw new GeneratorException(sprintf("Could not quote relation '%s.%s'.", $this->schema, $this->relation));
+        }
+
+        return sprintf('%s.%s', $schema, $relation);
     }
 
     /**
@@ -93,7 +113,11 @@ TEXT;
                 }
             }
 
-            $strings[] = sprintf("            ->addField('%s', '%s')", $info['name'], $info['type']);
+            $strings[] = sprintf(
+                "            ->addField(%s, %s)",
+                $this->phpString($info['name']),
+                $this->phpString($info['type'])
+            );
         }
 
         return implode("\n", $strings);
@@ -115,7 +139,7 @@ TEXT;
                 continue;
             }
 
-            $comments[] = sprintf(" * %s:", $info['name']);
+            $comments[] = sprintf(" * %s:", $this->phpDocText($info['name']));
             $comments[] = $this->createPhpDocBlockFromText($info['comment']);
         }
 
@@ -129,7 +153,7 @@ TEXT;
             "\n",
             array_map(
                 fn(string $line): string => ' * '.$line,
-                explode("\n", wordwrap($text))
+                explode("\n", wordwrap($this->phpDocText($text)))
             )
         );
     }
@@ -213,7 +237,7 @@ namespace {:namespace:};
 use PommProject\ModelManager\Model\RowStructure;
 
 /**
- * Structure class for relation {:relation:}.
+ * Structure class for relation {:relation_doc:}.
 {:table_comment:}
  *
 {:fields_comment:}
@@ -225,7 +249,7 @@ class {:class_name:} extends RowStructure
     public function __construct()
     {
         $this
-            ->setRelation('{:relation:}')
+            ->setRelation({:relation:})
             ->setPrimaryKey([{:primary_key:}])
 {:add_fields:}
             ;

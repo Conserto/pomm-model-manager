@@ -87,16 +87,21 @@ abstract class Model implements ClientInterface
         /** @var ConverterPooler $converterPooler */
         $converterPooler = $session->getPoolerForType('converter');
 
-        $converterPooler
-            ->getConverterHolder()
-            ->registerConverter(
-                $this->flexibleEntityClass,
-                new PgEntity($this->flexibleEntityClass, $this->getStructure()),
-                [
-                    $this->getStructure()->getRelation(),
-                    $this->flexibleEntityClass,
-                ]
-            );
+        $converterHolder = $converterPooler->getConverterHolder();
+        $relation = $this->getStructure()->getRelation();
+        $types = [$relation, $this->flexibleEntityClass];
+        $reportedTypeName = $this->getStructure()->getReportedTypeName();
+
+        // The name PostgreSQL reports for a quoted relation, unless a converter is already registered under it.
+        if ($reportedTypeName !== $relation && !$converterHolder->hasType($reportedTypeName)) {
+            $types[] = $reportedTypeName;
+        }
+
+        $converterHolder->registerConverter(
+            $this->flexibleEntityClass,
+            new PgEntity($this->flexibleEntityClass, $this->getStructure()),
+            $types
+        );
     }
 
     /** @see ClientInterface */

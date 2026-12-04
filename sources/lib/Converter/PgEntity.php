@@ -12,9 +12,8 @@ namespace PommProject\ModelManager\Converter;
 
 use PommProject\Foundation\Converter\ArrayValueConverterInterface;
 use PommProject\Foundation\Converter\CompositeLiteral;
+use PommProject\Foundation\Converter\ConverterClient;
 use PommProject\Foundation\Converter\ConverterInterface;
-use PommProject\Foundation\Converter\PgArray;
-use PommProject\Foundation\Converter\PgBoolean;
 use PommProject\Foundation\Converter\PgJson;
 use PommProject\Foundation\Converter\PgTypeName;
 use PommProject\Foundation\Exception\ConverterException;
@@ -41,6 +40,9 @@ use PommProject\ModelManager\Model\RowStructure;
 class PgEntity implements ArrayValueConverterInterface
 {
     protected IdentityMapper $identityMapper;
+
+    /** @var array{string, string}|null The relation and the type name PostgreSQL reports for it. */
+    private ?array $reportedTypeName = null;
 
     /**
      * @param class-string<T> $flexibleEntityClass
@@ -76,6 +78,15 @@ class PgEntity implements ArrayValueConverterInterface
             return null;
         }
 
+        if (!str_starts_with($data, '(')) {
+            $entity = $this->fromJson($data, $type, $session);
+
+            // A JSON object may hold only some fields: without its whole primary key, it is not identified.
+            return array_diff($this->rowStructure->getPrimaryKey(), array_keys($entity->fields())) === []
+                ? $this->cacheEntity($entity)
+                : $entity;
+        }
+
         $projection = new Projection(
             $this->flexibleEntityClass,
             $this->rowStructure->getDefinition()
@@ -84,27 +95,21 @@ class PgEntity implements ArrayValueConverterInterface
         /** @var HydrationPlan<T> $hydrationPlan */
         $hydrationPlan = new HydrationPlan($projection, $session);
 
-        $entity = $hydrationPlan->hydrate($this->transformData($data, $type, $projection, $hydrationPlan));
+        $entity = $hydrationPlan->hydrate($this->transformData($data, $type, $projection));
 
         return $this->cacheEntity($entity);
     }
 
     /**
-     * Split data into an array prefixed with field names.
-     * @param string $data
+     * Split a composite literal into an array prefixed with field names.
+     *
      * @param Projection<T> $projection
-     * @param HydrationPlan<T> $hydrationPlan
-     * @return array<string, mixed>
+     * @return array<string, ?string>
      * @throws ConverterException
      */
-    private function transformData(string $data, string $type, Projection $projection, HydrationPlan $hydrationPlan): array
+    private function transformData(string $data, string $type, Projection $projection): array
     {
         $fieldNames = $projection->getFieldNames();
-
-        if (!str_starts_with($data, '(')) {
-            return $this->transformJson($data, $type, $hydrationPlan);
-        }
-
         $values = CompositeLiteral::parse($data);
 
         if (count($values) !== count($fieldNames)) {
@@ -117,13 +122,15 @@ class PgEntity implements ArrayValueConverterInterface
     }
 
     /**
-     * Data from json_build_object() or to_json(): booleans, arrays and JSON values are already converted.
+     * An entity from a JSON object keyed by field name (json_build_object(), to_json()). JSON already gives booleans,
+     * numbers, arrays and nested objects: each field is converted according to its type in the structure, see
+     * fromJsonValue(). A key outside the structure is kept as JSON gives it.
      *
-     * @param HydrationPlan<T> $hydrationPlan
-     * @return array<string, mixed>
+     * @return T
      * @throws ConverterException
+     * @throws FoundationException
      */
-    private function transformJson(string $data, string $type, HydrationPlan $hydrationPlan): array
+    private function fromJson(string $data, string $type, Session $session): FlexibleEntityInterface
     {
         $values = json_decode($data, true);
 
@@ -133,22 +140,104 @@ class PgEntity implements ArrayValueConverterInterface
             );
         }
 
-        $hydrationPlan->removeConverter(PgBoolean::class);
-        $hydrationPlan->removeConverter(PgArray::class);
-        $hydrationPlan->removeConverter(PgJson::class);
-
         $fields = [];
 
-        // PHP turns a numeric key into an integer: no entity field can have such a name.
         foreach ($values as $name => $value) {
+            // PHP turns a numeric key into an integer: no entity field can have such a name.
             if (!is_string($name)) {
                 throw new ConverterException(sprintf('Type "%s": the JSON object has a numeric key "%d".', $type, $name));
             }
 
-            $fields[$name] = $value;
+            $fields[$name] = $this->rowStructure->hasField($name)
+                ? $this->fromJsonValue($value, $this->rowStructure->getTypeFor($name), $session)
+                : $value;
         }
 
-        return $fields;
+        return (new $this->flexibleEntityClass())->hydrate($fields);
+    }
+
+    /**
+     * A JSON value converted as a value of the given type:
+     * - null, a boolean and a json / jsonb value are kept as JSON gives them;
+     * - an array type takes a JSON array, whose elements are converted one by one (a sub-array of a multidimensional
+     *   array too); another value, or elements of a type without converter, are kept as JSON gives them;
+     * - a nested object is converted by the entity converter of its type (read as JSON again), or kept as JSON gives it
+     *   for another converter (hstore);
+     * - a string, or a number written back as JSON writes it, goes to the type's converter as the text PostgreSQL would
+     *   have sent. JSON decoding gives a decimal number as a PHP float, with its precision: cast the field to text in
+     *   SQL to keep more digits.
+     *
+     * @throws ConverterException
+     * @throws FoundationException
+     */
+    private function fromJsonValue(mixed $value, string $type, Session $session): mixed
+    {
+        if ($value === null || is_bool($value)) {
+            return $value;
+        }
+
+        if (str_ends_with($type, '[]')) {
+            $elementType = substr($type, 0, -2);
+
+            if (!is_array($value) || !array_is_list($value)
+                || !str_ends_with($elementType, '[]') && !$this->hasConverter($elementType, $session)
+            ) {
+                return $value;
+            }
+
+            // PostgreSQL does not record dimensions in the type: a sub-array of a multidimensional array keeps the type.
+            // A sub-array is never empty (an empty array has no dimension): [] is an element, an empty JSON object.
+            return array_map(
+                fn (mixed $element): mixed => is_array($element) && $element !== [] && array_is_list($element)
+                    ? $this->fromJsonValue($element, $type, $session)
+                    : $this->fromJsonValue($element, $elementType, $session),
+                $value
+            );
+        }
+
+        $converter = $this->getConverter($type, $session);
+
+        if (is_float($value) && !is_finite($value)) {
+            throw new ConverterException(sprintf('Type "%s": the JSON number is out of range.', $type));
+        }
+
+        return match (true) {
+            $converter instanceof PgJson => $value,
+            is_array($value) => $converter instanceof self
+                ? $converter->fromPg(json_encode($value, JSON_THROW_ON_ERROR), $type, $session)
+                : $value,
+            is_string($value) => $converter->fromPg($value, $type, $session),
+            default => $converter->fromPg(json_encode($value, JSON_THROW_ON_ERROR), $type, $session),
+        };
+    }
+
+    /**
+     * The converter of a type, from the session's converter pooler.
+     *
+     * @throws ConverterException when no converter is registered for the type
+     * @throws FoundationException
+     */
+    private function getConverter(string $type, Session $session): ConverterInterface
+    {
+        $client = $session->getClientUsingPooler('converter', $type);
+
+        if (!$client instanceof ConverterClient) {
+            throw new ConverterException(sprintf('No converter client for type "%s".', $type));
+        }
+
+        return $client->getConverter();
+    }
+
+    /** @throws FoundationException */
+    private function hasConverter(string $type, Session $session): bool
+    {
+        try {
+            $this->getConverter($type, $session);
+
+            return true;
+        } catch (ConverterException) {
+            return false;
+        }
     }
 
     /**
@@ -164,6 +253,10 @@ class PgEntity implements ArrayValueConverterInterface
     }
 
     /**
+     * A value of the structure's relation is cast to the relation, which is SQL already quoted where needed: a field
+     * type names it as PostgreSQL reports it, without quotes (public.my-table, user.account), which cannot always be
+     * quoted back. A value of another type the converter is registered for is cast to that type.
+     *
      * @throws ConverterException
      * @throws FoundationException
      * @throws ModelException
@@ -173,14 +266,33 @@ class PgEntity implements ArrayValueConverterInterface
     public function toPg(mixed $data, string $type, Session $session): string
     {
         if ($data === null) {
-            return sprintf("NULL::%s", PgTypeName::quote($type));
+            return sprintf("NULL::%s", $this->castType($type));
         }
 
         return sprintf(
             "row(%s)::%s",
             implode(',', $this->written($this->createHydrationPlan($session)->dry($this->getFields($data)), false)),
-            PgTypeName::quote($type)
+            $this->castType($type)
         );
+    }
+
+    /**
+     * The relation for its own type, named as PostgreSQL reports it or by the entity class; another type, quoted. A
+     * type name is not compared with the relation as written: as a type, public.MyType names public."MyType"
+     * (Foundation quotes mixed case type names), while the relation public.MyType is public.mytype.
+     */
+    private function castType(string $type): string
+    {
+        $relation = $this->rowStructure->getRelation();
+
+        // The reported name is computed once per relation, not for each value written.
+        if ($this->reportedTypeName === null || $this->reportedTypeName[0] !== $relation) {
+            $this->reportedTypeName = [$relation, $this->rowStructure->getReportedTypeName()];
+        }
+
+        return in_array($type, [$this->reportedTypeName[1], $this->flexibleEntityClass], true)
+            ? $relation
+            : PgTypeName::quote($type);
     }
 
     /**

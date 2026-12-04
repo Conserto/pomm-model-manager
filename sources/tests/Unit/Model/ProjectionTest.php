@@ -10,6 +10,7 @@
 namespace PommProject\ModelManager\Tests\Unit\Model;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use PommProject\ModelManager\Exception\ModelException;
 use PommProject\ModelManager\Model\Projection;
@@ -124,6 +125,27 @@ final class ProjectionTest extends TestCase
             $projection->setField('chu', '%:pika:% / 2', 'int4')->getFieldWithTableAlias('chu', 'my_table')
         );
         self::assertFieldDoesNotExist(fn() => $projection->getFieldWithTableAlias('whatever'));
+    }
+
+    /** PostgreSQL reads a double quote inside a quoted identifier written twice, not after a backslash. */
+    public function testIdentifiersAreQuotedAsPostgresqlReadsThem(): void
+    {
+        $projection = (new Projection('whatever'))
+            ->setField('a"b\\c', "'v'", 'text')
+            ->setField('d', '%:e"f:% + 1', 'int4');
+
+        self::assertSame(
+            '\'v\' as "a""b\\c", t."e""f" + 1 as "d"',
+            $projection->formatFieldsWithFieldAlias('t')
+        );
+    }
+
+    /** The table alias is a SQL prefix written as is: it can be an expression, to read the fields of a composite. */
+    public function testTableAliasCanBeAnExpression(): void
+    {
+        $projection = (new Projection('whatever'))->setField('pika', '%:pika:%', 'int4');
+
+        self::assertSame('(result)."pika" as "pika"', $projection->formatFieldsWithFieldAlias('(result)'));
     }
 
     public function testGetFieldsWithTableAlias(): void

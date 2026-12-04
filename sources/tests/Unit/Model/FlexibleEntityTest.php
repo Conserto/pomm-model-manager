@@ -120,6 +120,24 @@ final class FlexibleEntityTest extends TestCase
         self::assertSame([1, 2, 3], $entity->addChu(3)->get('chu'));
     }
 
+    /** setX() and addX() without a value raise an exception instead of storing null with a warning. */
+    public function testUnderscoreCallSetAndAddNeedAValue(): void
+    {
+        foreach (['setPika', 'addPika'] as $method) {
+            $entity = new PikaEntity();
+
+            try {
+                $entity->$method();
+                self::fail(sprintf('%s() without a value did not raise an exception.', $method));
+            } catch (ModelException $e) {
+                self::assertStringContainsString(sprintf('Missing value for method "%s:%s()"', PikaEntity::class, $method), $e->getMessage());
+            }
+
+            self::assertFalse($entity->has('pika'));
+            self::assertSame([], $entity->getModifiedColumns());
+        }
+    }
+
     public function testUnderscoreCallHas(): void
     {
         $entity = new PikaEntity(['chu' => [1, 2]]);
