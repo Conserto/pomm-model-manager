@@ -17,6 +17,7 @@
  * PHPStan at max level, with generics on Model, CollectionIterator, HydrationPlan, Projection and PgEntity
  * RowStructure::getReportedTypeName() gives the relation as PostgreSQL names it, without quotes (public."Order" gives public.Order)
  * PgEntity implements Foundation's ArrayValueConverterInterface: in an array of entities, a PHP array is one entity's fields, not a sub-array
+ * Fix updateOne() on an entity without change, and updateWhere() without update, which sent an empty SET that PostgreSQL refused: the records are fetched as they are, and locked (FOR UPDATE)
  * Fix SQL injection through the channel of ModelLayer::sendNotify()
  * Fix SQL injection through the alias of updateWhere()
  * Fix PHP code injection in generated files through relation, column and primary key names or comments
